@@ -183,7 +183,8 @@ const schema = computed<FormSchema | null>(() => {
 
         if (!fieldValue) return null;
 
-        return parseStoredFormSchema(fieldValue, rawResponse.value.data.id, { requireCurrencyMetadata: true });
+        // keepPublishedPatterns: the page checks a custom pattern of the projection like Drupal.
+        return parseStoredFormSchema(fieldValue, rawResponse.value.data.id, { requireCurrencyMetadata: true, keepPublishedPatterns: true });
     } catch (e) {
         console.error('[form] Failed to parse schema:', e);
         return null;

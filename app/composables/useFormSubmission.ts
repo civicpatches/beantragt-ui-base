@@ -588,7 +588,8 @@ export function useFormSubmission(options: {
 
     function fieldIssues(field: FormField): ReturnType<typeof validateFormFieldValue> {
         const rawValue = formData.value[field.id];
-        return field.type === 'file' ? validateFileField(field, rawValue) : validateFormFieldValue(field, rawValue, { localizedCurrency: true });
+        // publishedPatterns: only a schema the citizen page parsed with keepPublishedPatterns carries one.
+        return field.type === 'file' ? validateFileField(field, rawValue) : validateFormFieldValue(field, rawValue, { localizedCurrency: true, publishedPatterns: true });
     }
 
     function validateForm(): { messages: string[], fieldErrors: Record<string, string> } {

@@ -347,6 +347,11 @@ export interface FormField {
     id: string
     type: FormFieldType
     label: string
+    /**
+     * The custom `validation.pattern` of the public projection (PCRE, unanchored), set only for the
+     * citizen page (`keepPublishedPatterns`); never stored, never sent to the HTML `pattern` attribute.
+     */
+    publishedPattern?: string
     placeholder?: string
     i18n?: FormFieldTranslations
     required?: boolean

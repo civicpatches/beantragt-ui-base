@@ -2,6 +2,12 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.9.0 (2026-11-29)
+
+### Bug Fixes
+
+* **form:** align the public form projection and citizen checks with the backend contract
+
 ## 0.8.0 (2026-11-26)
 
 ### Features

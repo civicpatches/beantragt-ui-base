@@ -4,6 +4,7 @@ import { normalizeFormAddressValue } from './form-address';
 import { numberFieldIds } from './attachment-result-schema';
 import { attachmentAnalysisPrompts } from './attachment-analysis-prompts';
 import { canonicalCurrencyAmount, currencyConstraintIssues, isCurrencyField } from './form-currency';
+import { failsPublicValidationPattern, publicValidationPattern } from './public-validation-pattern';
 
 const FORM_FIELD_TYPE_SET = new Set<string>(FORM_FIELD_TYPES);
 const FORM_FIELD_FORMAT_SET = new Set<string>(FORM_FIELD_FORMATS);
@@ -1579,7 +1580,7 @@ export function normalizeFormFieldFormat(format: unknown, field: Partial<FormFie
     return requireCurrencyMetadata && inferred === 'currency' ? undefined : inferred;
 }
 
-export function normalizeFormField(field: Partial<FormField>, options?: Pick<NormalizeFormSchemaOptions, 'requireCurrencyMetadata' | 'requireStoredPrivacy'>): FormField {
+export function normalizeFormField(field: Partial<FormField>, options?: Pick<NormalizeFormSchemaOptions, 'requireCurrencyMetadata' | 'requireStoredPrivacy' | 'keepPublishedPatterns'>): FormField {
     const normalizedType = normalizeFormFieldType(field.type, field);
     // A declared
     // upload ("file" or an alias) stays one. No format, declared or inferred from the label or a
@@ -1591,6 +1592,12 @@ export function normalizeFormField(field: Partial<FormField>, options?: Pick<Nor
     const typeDefaults = FIELD_TYPE_VALIDATION_DEFAULTS[preferredType];
     const formatDefaults = normalizedFormat ? FIELD_FORMAT_DEFAULTS[normalizedFormat].validation : undefined;
     const explicitValidation = normalizeFormFieldValidation(field.validation);
+    // The citizen page checks a custom pattern of the public projection verbatim and the way Drupal
+    // does (public-validation-pattern.ts), next to the type and format rules. Never taken from a
+    // stored `publishedPattern` key, and never kept without the opt-in.
+    const publishedPattern = options?.keepPublishedPatterns === true && !explicitValidation?.pattern
+        ? publicValidationPattern(field.validation)
+        : undefined;
     const normalizedSensitive = isSensitiveFlag(field.sensitive) ? true : undefined;
     const normalizedFieldForPrivacy = {
         ...field,
@@ -1618,6 +1625,7 @@ export function normalizeFormField(field: Partial<FormField>, options?: Pick<Nor
         privacy: normalizedPrivacy,
         conditionalOn: normalizeConditionalOn(field.conditionalOn),
         validation: mergeValidationRules(typeDefaults, formatDefaults, explicitValidation),
+        publishedPattern,
         widget: normalizeFormAddressWidget(field.widget, preferredType),
         semantics: normalizeFormFieldSemantics(field.semantics),
         analysis: normalizeFormAttachmentAnalysisProfile(field.analysis, preferredType),
@@ -1661,6 +1669,13 @@ export interface NormalizeFormSchemaOptions {
      * otherwise saved field_data keys no longer map.
      */
     enforceMachineIds?: boolean
+    /**
+     * Keep a custom `validation.pattern` that is not one of the product's own patterns as the
+     * field's `publishedPattern`, so the citizen page checks it like Drupal does. Only the
+     * citizen page reading the public projection sets this; the editor and every server route
+     * keep dropping such patterns (security hardening c27ed2b) and Drupal decides on submit.
+     */
+    keepPublishedPatterns?: boolean
 }
 
 const MACHINE_ID_PATTERN = /^[a-z][a-z0-9_]*$/;
@@ -2181,7 +2196,7 @@ export function normalizeFormSchema(schema: Partial<FormSchema>, options: Normal
     return options.enforceMachineIds ? enforceSchemaMachineIds(normalized) : normalized;
 }
 
-export function parseStoredFormSchema(raw: string, id?: string, options?: Pick<NormalizeFormSchemaOptions, 'requireCurrencyMetadata'>): FormSchema {
+export function parseStoredFormSchema(raw: string, id?: string, options?: Pick<NormalizeFormSchemaOptions, 'requireCurrencyMetadata' | 'keepPublishedPatterns'>): FormSchema {
     const schema = normalizeFormSchema(JSON.parse(raw) as FormSchema, options);
     if (id) {
         schema.id = id;
@@ -2314,10 +2329,11 @@ export function getFieldAutocomplete(field: FormField): string | undefined {
  * carries the default pattern of its format; a form that set its own pattern
  * gets the generic format message instead.
  */
-export function fieldUsesDefaultFormatRule(field: Pick<FormField, 'format' | 'validation'>): boolean {
+export function fieldUsesDefaultFormatRule(field: Pick<FormField, 'format' | 'validation' | 'publishedPattern'>): boolean {
     if (!field.format) return false;
     const defaults = FIELD_FORMAT_DEFAULTS[field.format]?.validation;
     if (!defaults?.pattern) return false;
+    if (field.publishedPattern) return false;
     return field.validation?.pattern === defaults.pattern
       && (field.validation.minLength ?? defaults.minLength) === defaults.minLength
       && (field.validation.maxLength ?? defaults.maxLength) === defaults.maxLength;
@@ -2357,7 +2373,11 @@ function isValidUrlFormat(value: string): boolean {
     return true;
 }
 
-export function validateFormFieldValue(field: FormField, value: unknown, { localizedCurrency = false } = {}): FormFieldValidationIssue[] {
+/**
+ * `publishedPatterns`: also check the field's `publishedPattern` (the citizen page only, see
+ * `NormalizeFormSchemaOptions.keepPublishedPatterns`). Server routes leave it off.
+ */
+export function validateFormFieldValue(field: FormField, value: unknown, { localizedCurrency = false, publishedPatterns = false } = {}): FormFieldValidationIssue[] {
     const issues: FormFieldValidationIssue[] = [];
 
     if (field.type === 'address') {
@@ -2421,7 +2441,10 @@ export function validateFormFieldValue(field: FormField, value: unknown, { local
         }
     }
 
-    const validation = field.validation ?? (currency ? FIELD_FORMAT_DEFAULTS.currency.validation : undefined);
+    const checksPublishedPattern = publishedPatterns && Boolean(field.publishedPattern);
+    const validation = field.validation
+      ?? (currency ? FIELD_FORMAT_DEFAULTS.currency.validation : undefined)
+      ?? (checksPublishedPattern ? {} : undefined);
     if (!validation) {
         return issues;
     }
@@ -2452,6 +2475,13 @@ export function validateFormFieldValue(field: FormField, value: unknown, { local
                     });
                 }
             }
+        }
+
+        if (checksPublishedPattern && failsPublicValidationPattern(field.publishedPattern!, value)) {
+            issues.push({
+                code: field.format ? 'format' : 'pattern',
+                format: field.format
+            });
         }
     }
 

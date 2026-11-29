@@ -12,7 +12,7 @@ import { resolvePublicWorkspaceBySlugs } from '../../utils/public-workspace';
 import { checkRateLimit, getClientIp } from '../../utils/rate-limit';
 import { setPrivateNoStore } from '../../utils/request-security';
 import { parseProfileConsentOffers } from '../../utils/profile-consent-offer';
-import type { PublicAttachmentAnalysisDisclosure } from '~~/app/types/form';
+import type { FormField, PublicAttachmentAnalysisDisclosure } from '~~/app/types/form';
 import { isSensitiveFlag } from '~~/app/utils/form-schema';
 import { profilePropertyForPrefillField } from '~~/app/utils/profile-prefill';
 import { publicConditionValue } from '~~/app/utils/form-condition-value';
@@ -20,6 +20,9 @@ import { normalizeDeliveryOffer } from '~~/app/utils/delivery-offer';
 import type { PublicSchemaDeliveryOffer } from '~~/app/types/delivery';
 import { applyPublicSchemaExtension } from '../../utils/public-schema-extension';
 import { numberValue, publicI18nText, stringArrayValue, stringValue, type JsonObject } from '../../utils/public-schema-values';
+import { isPublicFormField, publicFormFieldIds } from '../../utils/public-form-fields';
+import { publicValidationPattern } from '~~/app/utils/public-validation-pattern';
+import { fileFieldMaxFiles, fileFieldMaxSizeBytes } from '~~/app/utils/attachment-limits';
 import {
     attachmentAnalysisProfileForField,
     attachmentAnalysisScopeFromSchemaResponse,
@@ -92,7 +95,6 @@ interface PublicProjectionContext {
 const PUBLIC_AUTH_MODES = new Set(['anonymous', 'optional', 'required']);
 const PUBLIC_AUTH_PROVIDERS = new Set(['passwordless', 'bundid']);
 const PUBLIC_IDENTITY_REQUIREMENTS = new Set(['required', 'optional', 'none']);
-const PUBLIC_FIELD_TYPES = new Set(['text', 'textarea', 'email', 'tel', 'number', 'date', 'select', 'radio', 'checkbox', 'address', 'file']);
 const PUBLIC_FIELD_FORMATS = new Set(['postal_code', 'iban', 'bic', 'tax_id', 'currency', 'reference_number', 'url']);
 const PUBLIC_ATTACHMENT_ANALYSIS_EGRESS_POLICIES = new Set([
     'no_ai',
@@ -268,13 +270,29 @@ function publicI18nProjection(
     return Object.keys(out).length > 0 ? out : undefined;
 }
 
-function validationProjection(value: unknown): JsonObject | undefined {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-    const input = value as JsonObject;
+/**
+ * Public validation rules, as Drupal's projection publishes them (PublicFormApiController and
+ * PublicFieldContract): the numeric rules stored under `validation`, a custom pattern exactly when
+ * submission applies it, and on a file field always the effective attachment limits that upload,
+ * claim and submission enforce (validation or field-level keys, digit strings, `maxSizeBytes`
+ * before `maxFileSizeBytes`, capped at 5 files and 10 MB). Other types carry no file limits.
+ */
+function validationProjection(field: JsonObject, type: string): JsonObject | undefined {
+    const value = field.validation;
     const out: JsonObject = {};
-    for (const key of ['minLength', 'maxLength', 'min', 'max', 'step', 'maxFiles', 'maxSizeBytes', 'maxFileSizeBytes'] as const) {
-        const number = numberValue(input[key]);
-        if (number !== undefined) out[key] = number;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+        const input = value as JsonObject;
+        for (const key of ['minLength', 'maxLength', 'min', 'max', 'step'] as const) {
+            const number = numberValue(input[key]);
+            if (number !== undefined) out[key] = number;
+        }
+        const pattern = publicValidationPattern(input);
+        if (pattern !== undefined) out.pattern = pattern;
+    }
+    if (type === 'file') {
+        const stored = field as unknown as FormField;
+        out.maxFiles = fileFieldMaxFiles(stored);
+        out.maxSizeBytes = fileFieldMaxSizeBytes(stored);
     }
     return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -337,13 +355,12 @@ function publicAddressWidgetProjection(value: unknown, fieldType: string): JsonO
     };
 }
 
-function fieldProjection(value: unknown, context: PublicProjectionContext): { field: JsonObject, conditionalOn?: unknown } | null {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+function fieldProjection(value: unknown, context: PublicProjectionContext, publicFieldIds: Set<string>): JsonObject | null {
+    if (!isPublicFormField(value)) return null;
     const input = value as JsonObject;
-    const id = stringValue(input.id);
-    const type = stringValue(input.type);
-    const label = stringValue(input.label);
-    if (!id || !type || !label || !PUBLIC_FIELD_TYPES.has(type)) return null;
+    const id = String(input.id);
+    const type = String(input.type);
+    const label = String(input.label);
 
     const out: JsonObject = { id, type, label };
     const placeholder = stringValue(input.placeholder);
@@ -375,7 +392,7 @@ function fieldProjection(value: unknown, context: PublicProjectionContext): { fi
     if (hasPublicOptions) out.options = options;
     const i18n = publicI18nProjection(input.i18n, ['label', 'placeholder'], hasPublicOptions, options ?? []);
     if (i18n) out.i18n = i18n;
-    const validation = validationProjection(input.validation);
+    const validation = validationProjection(input, type);
     if (validation) out.validation = validation;
     const analysis = publicAttachmentAnalysisProjection(input, context);
     if (analysis) out.analysis = analysis;
@@ -385,28 +402,26 @@ function fieldProjection(value: unknown, context: PublicProjectionContext): { fi
     const defaultField = { ...out, validation: { ...validation, ...(typeof rawValidation.pattern === 'string' ? { pattern: rawValidation.pattern } : {}) } };
     const defaultValue = publicFieldDefault(defaultField, input.defaultValue);
     if (defaultValue !== undefined) out.defaultValue = defaultValue;
-    return { field: out, conditionalOn: input.conditionalOn };
+    const conditionalOn = conditionalProjection(input.conditionalOn, publicFieldIds);
+    if (conditionalOn) out.conditionalOn = conditionalOn;
+    return out;
 }
 
-function sectionProjection(value: unknown, context: PublicProjectionContext): JsonObject | null {
+/**
+ * `publicFieldIds` covers the whole form: a condition may depend on a field of any section, as on
+ * submit. A condition on a field the projection does not expose is omitted, and Drupal then does
+ * not apply it either.
+ */
+function sectionProjection(value: unknown, context: PublicProjectionContext, publicFieldIds: Set<string>): JsonObject | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const input = value as JsonObject;
     const id = stringValue(input.id);
     const title = stringValue(input.title);
     if (!id || !title || !Array.isArray(input.fields)) return null;
 
-    const projectedFields = input.fields
-        .map(field => fieldProjection(field, context))
-        .filter((field): field is { field: JsonObject, conditionalOn?: unknown } => Boolean(field));
-    const publicFieldIds = new Set(projectedFields.map(item => String(item.field.id)));
-    const fields = projectedFields.map((item) => {
-        const field = { ...item.field };
-        const conditionalOn = conditionalProjection(item.conditionalOn, publicFieldIds);
-        if (conditionalOn) {
-            field.conditionalOn = conditionalOn;
-        }
-        return field;
-    });
+    const fields = input.fields
+        .map(field => fieldProjection(field, context, publicFieldIds))
+        .filter((field): field is JsonObject => Boolean(field));
     const out: JsonObject = { id, title, fields };
     const description = stringValue(input.description);
     if (description) out.description = description;
@@ -486,9 +501,10 @@ function publicSchemaProjection(
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
 
         const title = stringValue(parsed.title);
+        const publicFieldIds = publicFormFieldIds(parsed.sections);
         const sections = Array.isArray(parsed.sections)
             ? parsed.sections
-                .map(section => sectionProjection(section, context))
+                .map(section => sectionProjection(section, context, publicFieldIds))
                 .filter((section): section is JsonObject => Boolean(section))
             : [];
         if (!title || sections.length === 0) return null;

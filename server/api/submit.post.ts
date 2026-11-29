@@ -19,6 +19,7 @@ import { serviceProxyHeaders } from '../utils/public-status-proxy';
 import { isDrupalSessionCookie } from '../utils/session';
 import { emitApplicationSubmitted } from '../utils/application-submitted-hook';
 import { isProfileConsentOfferId } from '../utils/profile-consent-offer';
+import { publicFormFieldIds } from '../utils/public-form-fields';
 
 interface SubmissionAuthPolicy {
     mode?: 'anonymous' | 'optional' | 'required'
@@ -314,6 +315,9 @@ function parseSchemaSubmissionContext(raw: unknown): SchemaSubmissionContext {
         context.auth = normalizeAuthPolicy(schema.auth);
 
         const sections = Array.isArray(schema.sections) ? schema.sections : [];
+        // Same lookup as the public projection and Drupal: a condition on a field the projection
+        // does not expose is not published, so the page shows the field and submit keeps it.
+        const publicFieldIds = publicFormFieldIds(sections);
         for (const section of sections) {
             const fields = section && typeof section === 'object' && !Array.isArray(section)
                 ? (section as { fields?: unknown }).fields
@@ -325,6 +329,10 @@ function parseSchemaSubmissionContext(raw: unknown): SchemaSubmissionContext {
                     ...normalizeFormField(field as Partial<FormField>, { requireCurrencyMetadata: true }),
                     id: field.id
                 };
+                const dependencyId = normalizedField.conditionalOn?.fieldId;
+                if (typeof dependencyId === 'string' && !publicFieldIds.has(dependencyId)) {
+                    normalizedField.conditionalOn = undefined;
+                }
                 context.fields.push(normalizedField);
                 const sensitive = isSensitiveSchemaField(field);
                 if (sensitive) {
