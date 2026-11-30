@@ -2,6 +2,10 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.10.0 (2026-11-30)
+
+Maintenance release without changes to this component.
+
 ## 0.9.0 (2026-11-29)
 
 ### Bug Fixes
