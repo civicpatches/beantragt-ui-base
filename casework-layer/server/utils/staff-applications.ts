@@ -1,7 +1,6 @@
 import type { H3Event } from 'h3';
 import { normalizeApplicationEvents, normalizeApplicationEventSnapshot } from '~~/app/utils/application-events';
-import type { AdminApplicationEvents, AdminApplicationEventCounts, AdminUnreadApplicationsPage } from '~~/app/types/admin';
-import type { ApplicationDataCorrectionPage } from '~~/casework-layer/app/utils/application-data-corrections';
+import type { AdminApplicationEvents, AdminApplicationEventCounts, AdminUnreadApplicationsPage, ApplicationDataEditBlockedReason } from '~~/app/types/admin';
 
 export interface StaffWorkspaceScope {
     jurisdictionSlug: string
@@ -15,6 +14,8 @@ export interface StaffApplicationProjection {
     confirmationEmail?: string | null
     assignmentVisible?: boolean
     canChangeStatus?: boolean
+    canEditData?: boolean
+    canEditDataReason?: ApplicationDataEditBlockedReason | null
     canDelete?: boolean
     referenceNumber?: string | null
     form?: {
@@ -50,6 +51,10 @@ export interface StaffApplicationProjection {
     bankConsent?: unknown
 }
 
+export interface StaffApplicationListProjection extends StaffApplicationProjection {
+    version: string
+}
+
 export interface StaffWorkflowStatusProjection {
     id: string
     machineName?: string | null
@@ -61,7 +66,7 @@ export interface StaffWorkflowStatusProjection {
 }
 
 interface StaffApplicationsResponse {
-    data?: StaffApplicationProjection[]
+    data?: StaffApplicationListProjection[]
     meta?: {
         count?: number
         events?: Record<string, AdminApplicationEventCounts>
@@ -77,7 +82,7 @@ interface StaffApplicationsResponse {
 }
 
 export interface StaffApplicationIndex {
-    applications: StaffApplicationProjection[]
+    applications: StaffApplicationListProjection[]
     events: Record<string, AdminApplicationEventCounts>
     workflowStatuses: StaffWorkflowStatusProjection[]
     truncated: boolean
@@ -85,7 +90,7 @@ export interface StaffApplicationIndex {
 
 export type StaffApplicationSort = 'updated' | 'created';
 
-function staffWorkspaceParams(workspace: StaffWorkspaceScope): URLSearchParams {
+export function staffWorkspaceParams(workspace: StaffWorkspaceScope): URLSearchParams {
     const params = new URLSearchParams({
         jurisdiction: workspace.jurisdictionSlug
     });
@@ -127,17 +132,12 @@ export async function fetchStaffApplicationDetail(
     event: H3Event,
     workspace: StaffWorkspaceScope,
     applicationId: string,
-    options: { eventsOnly?: boolean, dataCorrections?: { before?: string } } = {}
-): Promise<{ application: StaffApplicationProjection, events?: AdminApplicationEvents, corrections?: ApplicationDataCorrectionPage }> {
+    options: { eventsOnly?: boolean } = {}
+): Promise<{ application: StaffApplicationProjection, version?: string, events?: AdminApplicationEvents }> {
     const params = staffWorkspaceParams(workspace);
-    const includeCorrections = options.eventsOnly && options.dataCorrections;
-    if (includeCorrections) {
-        params.set('includeDataCorrections', '1');
-        if (includeCorrections.before !== undefined) params.set('dataCorrectionsBefore', includeCorrections.before);
-    }
     const response = await drupalSessionFetch<{
         data?: StaffApplicationProjection
-        meta?: { events?: AdminApplicationEvents } & Partial<ApplicationDataCorrectionPage>
+        meta?: { events?: AdminApplicationEvents, version?: string }
     }>(
         event,
         options.eventsOnly
@@ -149,13 +149,8 @@ export async function fetchStaffApplicationDetail(
     }
     return {
         application: response.data || { id: applicationId },
-        events: normalizeApplicationEventSnapshot(response.meta?.events),
-        ...(includeCorrections && {
-            corrections: {
-                dataCorrections: response.meta?.dataCorrections ?? [],
-                dataCorrectionsNextBefore: response.meta?.dataCorrectionsNextBefore ?? null
-            }
-        })
+        version: response.meta?.version,
+        events: normalizeApplicationEventSnapshot(response.meta?.events)
     };
 }
 
@@ -171,7 +166,7 @@ export async function fetchStaffApplicationIndex(
     } = {}
 ): Promise<StaffApplicationIndex> {
     const maxApplications = Math.max(1, Math.min(Math.floor(options.maxApplications || 500), 500));
-    const applications: StaffApplicationProjection[] = [];
+    const applications: StaffApplicationListProjection[] = [];
     const events: Record<string, AdminApplicationEventCounts> = {};
     let offset = 0;
     let truncated = false;

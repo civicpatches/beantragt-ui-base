@@ -285,7 +285,7 @@ function describedBy(attachment: AdminApplicationAttachment, groupIndex: number,
                       v-if="!isQuarantinedAttachment(attachment) && attachment.url"
                       :to="attachment.url"
                       target="_blank"
-                      rel="noopener noreferrer"
+                      :rel="attachment.comment && attachment.url.startsWith('/') ? 'noopener' : 'noopener noreferrer'"
                       color="neutral"
                       variant="ghost"
                       icon="i-lucide-download"

@@ -20,18 +20,18 @@ const props = defineProps<{
 const { t, locale } = useI18n();
 const open = ref(false);
 const corrections = shallowRef<ApplicationDataCorrection[]>([]);
-const nextBefore = ref<number | null>(null);
+const nextBefore = ref<string | null>(null);
 const count = ref<number | null>(null);
 const loading = ref(false);
-const failed = ref(false);
+const failure = ref<'accessDenied' | 'loadFailed' | null>(null);
 let request: AbortController | undefined;
 
-async function load(before: number | null) {
+async function load(before: string | null) {
     const current = new AbortController();
     request?.abort();
     request = current;
     loading.value = true;
-    failed.value = false;
+    failure.value = null;
     try {
         const { meta } = await staffFetch<{ meta: ApplicationDataCorrectionPage }>(`/api/admin/applications/${props.applicationId}/events`, {
             query: { ...props.query, includeDataCorrections: '1', dataCorrectionsBefore: before ?? undefined },
@@ -48,7 +48,14 @@ async function load(before: number | null) {
             nextBefore.value = null;
             return load(null);
         }
-        failed.value = true;
+        if ((error as { statusCode?: number } | null)?.statusCode === 403) {
+            corrections.value = [];
+            nextBefore.value = null;
+            count.value = null;
+            failure.value = 'accessDenied';
+        } else {
+            failure.value = 'loadFailed';
+        }
     } finally {
         if (request === current) loading.value = false;
     }
@@ -60,7 +67,7 @@ watch(open, (value) => {
         request?.abort();
         corrections.value = [];
         nextBefore.value = null;
-        failed.value = false;
+        failure.value = null;
     }
 });
 onScopeDispose(() => request?.abort());
@@ -72,36 +79,22 @@ function formatSingleValue(field: string, value: unknown): string {
     return props.formatValue(field, value);
 }
 
-function valueText(field: string, value: unknown): string {
-    if (props.entryFieldIds.has(field) && Array.isArray(value) && value.length > 0) {
-        return value.map((entry, index) => t('admin.detail.correctionHistory.entryValue', {
-            entry: t('admin.detail.entryNumber', { number: index + 1 }),
-            value: formatSingleValue(field, entry)
-        })).join('\n');
+function changeText(change: Change): string {
+    const formatChange = (before: unknown, after: unknown) => t('admin.detail.correctionHistory.valueChange', {
+        old: formatSingleValue(change.field, before),
+        new: formatSingleValue(change.field, after)
+    });
+    if (!props.entryFieldIds.has(change.field) || !Array.isArray(change.before) || !Array.isArray(change.after)) {
+        return formatChange(change.before, change.after);
     }
-    return formatSingleValue(field, value);
-}
-
-function previousValueText(change: Change): string {
-    return change.hadOldValue
-        ? valueText(change.field, change.oldValue)
-        : t('admin.detail.correctionHistory.noOldValue');
-}
-
-function changeText(change: Change, index: number): string {
-    const value = previousValueText(change);
-    const newer = corrections.value[index - 1];
-    // Each old value is from the immediate predecessor of its own correction. Gaps can
-    // contain non-correction or unreadable revisions, so only use consecutive revision IDs.
-    const next = newer?.revisionId === corrections.value[index]!.revisionId + 1
-        ? newer.changes.find(candidate => candidate.field === change.field)
-        : undefined;
-    return next
-        ? t('admin.detail.correctionHistory.valueChange', {
-            old: value,
-            new: next.hadOldValue ? valueText(change.field, next.oldValue) : t('admin.detail.correctionHistory.valueRemoved')
+    const before = change.before;
+    const after = change.after;
+    return Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
+        t('admin.detail.correctionHistory.entryValue', {
+            entry: t('admin.detail.entryNumber', { number: index + 1 }),
+            value: formatChange(before[index] ?? null, after[index] ?? null)
         })
-        : t('admin.detail.correctionHistory.oldValue', { value });
+    ).join('\n');
 }
 </script>
 
@@ -119,7 +112,7 @@ function changeText(change: Change, index: number): string {
     <template #body>
       <div class="space-y-4">
         <p
-          v-if="!corrections.length && !loading && !failed && nextBefore === null"
+          v-if="!corrections.length && !loading && !failure && nextBefore === null"
           role="status"
         >
           {{ t('admin.detail.correctionHistory.empty') }}
@@ -129,12 +122,12 @@ function changeText(change: Change, index: number): string {
           class="divide-y divide-default"
         >
           <li
-            v-for="(correction, index) in corrections"
-            :key="correction.revisionId"
+            v-for="correction in corrections"
+            :key="correction.id"
             class="space-y-2 py-4 first:pt-0"
           >
             <p class="text-sm text-muted wrap-break-word">
-              {{ correction.author.label || t('admin.detail.correctionHistory.unknownAuthor') }}
+              {{ correction.author?.name || t('admin.detail.correctionHistory.unknownAuthor') }}
               · <time :datetime="correction.timestamp">{{ formatDateTime(correction.timestamp, locale) }}</time>
             </p>
             <p class="whitespace-pre-wrap wrap-break-word">
@@ -152,7 +145,7 @@ function changeText(change: Change, index: number): string {
                   {{ fieldLabel(change.field) }}
                 </dt>
                 <dd class="whitespace-pre-wrap wrap-break-word">
-                  {{ changeText(change, index) }}
+                  {{ changeText(change) }}
                 </dd>
               </div>
             </dl>
@@ -165,17 +158,17 @@ function changeText(change: Change, index: number): string {
           {{ t('admin.detail.correctionHistory.loading') }}
         </p>
         <UAlert
-          v-if="failed"
+          v-if="failure"
           icon="i-lucide-circle-x"
           color="error"
-          :title="t('admin.detail.correctionHistory.failed')"
+          :title="t(failure === 'accessDenied' ? 'errors.applications.accessDenied' : 'admin.detail.correctionHistory.failed')"
           role="alert"
         />
         <UButton
-          v-if="failed || nextBefore !== null"
+          v-if="failure === 'loadFailed' || nextBefore !== null"
           color="neutral"
           variant="outline"
-          :label="failed ? t('common.retry') : t('admin.detail.correctionHistory.older')"
+          :label="failure ? t('common.retry') : t('admin.detail.correctionHistory.older')"
           :loading="loading"
           :disabled="loading"
           @click="load(nextBefore)"

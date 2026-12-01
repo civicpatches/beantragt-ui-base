@@ -291,13 +291,22 @@ export function collectApplicationEditValidationIssues(
     const issues: ApplicationEditValidationIssue[] = [];
     const entrySections = applicationEditEntrySections(schema, storedData, origin);
     const columnIds = applicationEditEntryColumnIds(entrySections);
+    const wasVisible = createApplicationEditVisibilityPredicate(schema, storedData, columnIds);
 
     for (const section of schema.sections) {
         for (const field of section.fields) {
             if (!isSafeApplicationDataKey(field.id)) continue;
-            if (field.type === 'file') continue;
             if (columnIds.has(field.id)) continue;
             if (!isFieldVisible(field.id)) continue;
+
+            // A correction preserves stored files. Flag a missing required file when
+            // the edit reveals it, while still allowing edits to incomplete submissions.
+            if (field.type === 'file') {
+                if (field.required && !wasVisible(field.id) && isFieldValueEmpty(storedData[field.id])) {
+                    issues.push({ field, issue: { code: 'required' } });
+                }
+                continue;
+            }
 
             for (const issue of validateFormFieldValue(field, editedData[field.id])) {
                 issues.push({ field, issue });
@@ -369,7 +378,7 @@ export function collectEntryHiddenElementViolations(
 /** Why a value was refused, in the office's words (`admin.detail.fieldHint.<reason>`). */
 const REFUSAL_REASONS = [
     'required', 'fileRequired', 'checked', 'text', 'boolean', 'address', 'number', 'email', 'date', 'url',
-    'option', 'tooShort', 'tooLong', 'pattern', 'belowMin', 'aboveMax', 'step', 'hidden'
+    'option', 'tooShort', 'tooLong', 'length', 'pattern', 'belowMin', 'aboveMax', 'step', 'hidden'
 ] as const;
 export type ApplicationEditRefusalReason = typeof REFUSAL_REASONS[number];
 export function isApplicationEditRefusalReason(value: unknown): value is ApplicationEditRefusalReason {
@@ -386,18 +395,25 @@ export function refusalReasonOfIssue(field: FormField, code: string): Applicatio
     switch (code) {
         case 'required': return field.type === 'file' ? 'fileRequired' : field.type === 'checkbox' && !isOptionCheckbox(field) ? 'checked' : 'required';
         case 'option': return 'option';
+        case 'length': {
+            const { minLength, maxLength } = field.validation ?? {};
+            if (minLength !== undefined && maxLength === undefined) return 'tooShort';
+            if (maxLength !== undefined && minLength === undefined) return 'tooLong';
+            return 'length';
+        }
         case 'minLength': return 'tooShort';
         case 'maxLength': return 'tooLong';
         case 'min': return 'belowMin';
         case 'max': return 'aboveMax';
         case 'step': return 'step';
         case 'pattern': return 'pattern';
+        case 'hidden': return 'hidden';
         default:
             if (field.type === 'email') return 'email';
             if (field.type === 'date') return 'date';
             if (field.type === 'number') return 'number';
             if (field.type === 'address') return 'address';
-            if (field.type === 'checkbox' && !isOptionCheckbox(field)) return 'boolean';
+            if (field.type === 'checkbox') return isOptionCheckbox(field) ? 'option' : 'boolean';
             return field.format === 'url' ? 'url' : 'text';
     }
 }

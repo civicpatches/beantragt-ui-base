@@ -657,8 +657,7 @@ async function patchStatus(row: ApplicationRow, statusId: string): Promise<Patch
             query: withWorkspaceQuery(),
             body: {
                 statusId,
-                expectedStatusId: row.statusId ?? undefined,
-                expectedChanged: row.changed
+                expectedVersion: row.version
             }
         });
         return { ok: true };

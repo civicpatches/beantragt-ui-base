@@ -101,7 +101,7 @@ export interface AdminUnreadApplicationsPage {
 }
 
 export interface AdminApplicationsResponse {
-    data: AdminApplicationResource[]
+    data: JsonApiResource<Partial<ApplicationAttributes> & { version: string }>[]
     included?: Array<JsonApiResource<Partial<FormSchemaAttributes>> | AdminWorkflowStatusResource>
     meta?: {
         count?: number
@@ -118,6 +118,7 @@ export interface AdminApplicationsResponse {
 
 export interface UnconfirmedApplicationRow {
     id: string
+    version: string
     referenceNumber: string
     formTitle: string | null
     submittedAt: string
@@ -146,6 +147,7 @@ export interface AdminApplicationDetailResponse {
         workflowReview?: AdminApplicationWorkflowReview | null
         events?: AdminApplicationEvents
         statusRollbackTarget?: AdminApplicationRollbackTarget | null
+        version?: string | null
         assignmentRevisionId?: number | null
         protectedDataRedacted?: boolean
         canEditData?: boolean
@@ -246,7 +248,6 @@ export interface AdminApplicationAssigneesResponse {
     note_required?: boolean
     responsibility?: {
         label: string
-        kind: 'org' | 'jur'
     } | null
 }
 
@@ -350,6 +351,7 @@ export interface AdminApplicationTransition {
 
 export interface ApplicationRow {
     id: string
+    version: string
     referenceNumber: string
     statusId: string | null
     email: string | null

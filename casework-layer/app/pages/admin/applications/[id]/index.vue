@@ -189,7 +189,7 @@ const application = computed(() => {
         dueDate: typeof attrs.field_due_date === 'string' ? attrs.field_due_date : '',
         created: attrs.created,
         changed: attrs.changed ?? '',
-        revisionId: response.value.meta?.assignmentRevisionId ?? null,
+        version: response.value.meta?.version ?? null,
         consents: response.value.meta?.consents ?? null
     };
 });
@@ -379,6 +379,7 @@ const {
     commentsLoading,
     commentsLoaded,
     commentsLoadFailed,
+    commentsLoadError,
     fetchComments,
     commentPublicHint,
     commentInitialVisibility,
@@ -388,6 +389,7 @@ const {
     refreshAttachments: refresh,
     application,
     workspaceKey: selectedWorkspaceKey,
+    workspaceQuery: applicationQuery,
     // The help line names the request-info status only when this case may move there.
     allowedNextStatuses: computed(() => (applicationStatus.value?.allowedNext ?? []).map(next => ({
         label: next.label,
@@ -727,6 +729,7 @@ const {
     schema,
     applicationResponse: response,
     applicationQuery,
+    messages: comments,
     isAdmin,
     booleanLabels,
     refreshApplication: refresh,
@@ -772,8 +775,10 @@ const {
  * before, so they still show the state after a status change, a data save or an assignment.
  */
 function openMessageAttachment(file: { id?: string }, commentId: string) {
-    const attachment = applicationAttachments.value.find(item => item.fileId === file.id && item.comment?.id === commentId);
-    if (attachment) openAttachmentSlideover(attachment, { kind: 'message', commentId, fileId: file.id! });
+    const fileId = file.id;
+    if (!fileId) return;
+    const attachment = applicationAttachments.value.find(item => item.fileId === fileId && item.comment);
+    if (attachment) openAttachmentSlideover(attachment, { kind: 'message', commentId, fileId });
 }
 
 const contentGeneration = ref(0);
@@ -1257,7 +1262,9 @@ useHead({
             :loading="commentsLoading"
             :loaded="commentsLoaded"
             :load-failed="commentsLoadFailed"
+            :load-error="commentsLoadError"
             :application-id="application.id"
+            :workspace-query="applicationQuery"
             :public-hint="commentPublicHint"
             :initial-visibility="commentInitialVisibility"
             :public-send-label="commentPublicSendLabel"

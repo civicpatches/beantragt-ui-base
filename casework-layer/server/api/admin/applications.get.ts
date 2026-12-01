@@ -17,6 +17,7 @@ import { setPrivateNoStore } from '~~/server/utils/request-security';
 import {
     fetchStaffApplicationIndex,
     fetchStaffUnreadApplicationPage,
+    type StaffApplicationListProjection,
     type StaffApplicationProjection,
     type StaffWorkflowStatusProjection,
     type StaffWorkspaceScope
@@ -74,7 +75,7 @@ function relationship(type: string, id: string | null | undefined): { data: { ty
     return { data: id ? { type, id } : null };
 }
 
-function applicationResource(application: StaffApplicationProjection, includeSubmittedData: boolean): Record<string, unknown> {
+function applicationResource(application: StaffApplicationListProjection, includeSubmittedData: boolean): Record<string, unknown> {
     const attributes: Record<string, unknown> = {
         field_reference_number: application.referenceNumber ?? null,
         field_applicant_email: application.applicant?.email ?? null,
@@ -83,7 +84,8 @@ function applicationResource(application: StaffApplicationProjection, includeSub
         can_change_status: application.canChangeStatus === true,
         can_delete: application.canDelete === true,
         created: application.submittedAt ?? '',
-        changed: application.updatedAt ?? ''
+        changed: application.updatedAt ?? '',
+        version: application.version
     };
     if (includeSubmittedData && application.submittedData !== undefined) {
         attributes.field_data = JSON.stringify(application.submittedData || {});
@@ -175,6 +177,7 @@ export default defineEventHandler(async (event) => {
                 .filter(application => application.emailConfirmed === false)
                 .map(application => ({
                     id: application.id,
+                    version: application.version,
                     referenceNumber: application.referenceNumber ?? '',
                     formTitle: application.form?.title ?? null,
                     submittedAt: application.submittedAt ?? '',

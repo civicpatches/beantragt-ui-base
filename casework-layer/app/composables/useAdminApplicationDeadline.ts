@@ -3,7 +3,7 @@ import { localDateKey } from '../utils/local-date-key';
 import { deadlineDateKey, isDeadlineOverdue } from '../utils/application-deadline';
 
 interface DeadlineApplicationState {
-    changed: string
+    version: string | null
     dueDate: string
     statusFlags?: readonly string[]
 }
@@ -23,7 +23,7 @@ function errorStatusCode(error: unknown): number | null {
 function isDeadlineConflict(error: unknown): boolean {
     const code = (error as { data?: { code?: unknown } })?.data?.code;
     const statusCode = errorStatusCode(error);
-    return code === 'errors.admin.deadlineConflict' || statusCode === 409 || statusCode === 428;
+    return code === 'errors.admin.deadlineConflict' || statusCode === 409;
 }
 
 export function useAdminApplicationDeadline(options: {
@@ -81,7 +81,7 @@ export function useAdminApplicationDeadline(options: {
                 query: options.applicationQuery.value,
                 body: {
                     dueDate: nextDueDate,
-                    expectedChanged: options.application.value.changed
+                    expectedVersion: options.application.value.version
                 }
             });
             await options.refreshApplication();

@@ -4897,6 +4897,7 @@ export default {
                 option: 'Please choose one of the offered options.',
                 tooShort: 'Please enter more characters.',
                 tooLong: 'Please enter fewer characters.',
+                length: 'Please check the length of the entry.',
                 pattern: 'Please enter it in the expected format.',
                 belowMin: 'Please enter a larger value.',
                 aboveMax: 'Please enter a smaller value.',
@@ -4939,6 +4940,7 @@ export default {
                 skippedSelfAssignment: 'No notification email was sent for the self-assignment.',
                 skippedDisabled: 'No notification email was sent because the notification template is disabled.',
                 skippedNoRecipient: 'No notification email was sent because no recipient is available or the assignment was removed.',
+                skippedReservedRecipient: 'The notification email was skipped because the recipient address is reserved for demo use.',
                 failed: 'The change was saved, but the notification email could not be sent.'
             },
             assignment: {
@@ -6686,7 +6688,8 @@ export default {
             bodyEmpty: 'Please write a message or add an attachment.',
             bodyTooLong: 'The message must not exceed 5000 characters.',
             loadFailed: 'Messages could not be loaded.',
-            sendFailed: 'The message could not be sent.'
+            sendFailed: 'The message could not be sent.',
+            deliveryUnconfirmed: 'Sending could not be confirmed. Reload the messages and check whether your message or note was saved.'
         },
         auth: {
             csrfInvalid: 'The security check failed. Reload the page and try again.',
@@ -6716,9 +6719,11 @@ export default {
             assigneesLoadFailed: 'Assignment targets could not be loaded.',
             assignmentConflict: 'The application has changed. Please reload it.',
             assignmentUpdateFailed: 'The assignment could not be saved.',
+            assignmentTargetIneligible: 'The selected person or team cannot be assigned to this application.',
             delegationInvalidRequest: 'The details for handing on are invalid.',
             delegationConflict: 'The application has changed. Please reload it.',
             delegationFailed: 'Responsibility could not be changed.',
+            delegationTargetIneligible: 'The selected office cannot take responsibility for this application.',
             deliveriesLoadFailed: 'Delivery attempts could not be loaded.',
             deliveryInvalidRequest: 'Invalid delivery request.',
             deliveryDispatchFailed: 'The delivery could not be started.',

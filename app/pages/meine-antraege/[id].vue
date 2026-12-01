@@ -244,7 +244,7 @@
 <script setup lang="ts">
 import CitizenPage from '~/components/citizen/Page.vue';
 import type { TimelineEntry } from '~/components/StatusTimeline.vue';
-import type { Comment } from '~/components/CommentThread.vue';
+import type { Comment } from '~/types/application-comments';
 import { formatSubmittedFieldValue } from '~/utils/submitted-field-value';
 import {
     publicApplicationsPath,

@@ -19,7 +19,6 @@ type MaybeComputedRef<T> = Ref<T> | ComputedRef<T>;
 type StatusWorkflowQuery = Record<string, unknown>;
 
 interface ApplicationStatusWorkflowState {
-    changed: string
     schemaId: string | null
     statusId: string | null
     /** `field_origin`; applications from batch processing never get a status mail. */
@@ -448,8 +447,7 @@ export function useAdminApplicationStatusWorkflow(options: {
                 query: options.applicationQuery.value,
                 body: {
                     statusId: chosen.targetStatusId,
-                    expectedStatusId: options.application.value.statusId,
-                    expectedChanged: options.application.value.changed,
+                    expectedVersion: options.applicationResponse.value?.meta?.version,
                     attributes,
                     note: statusNote.value
                 }
@@ -481,7 +479,7 @@ export function useAdminApplicationStatusWorkflow(options: {
     }
 
     async function rollbackApplicationStatus() {
-        if (!options.application.value?.statusId || !options.application.value.changed || !rollbackStatusDisplay.value || isRollingBackStatus.value) return;
+        if (!options.application.value?.statusId || !rollbackStatusDisplay.value || isRollingBackStatus.value) return;
 
         isRollingBackStatus.value = true;
         try {
@@ -489,8 +487,7 @@ export function useAdminApplicationStatusWorkflow(options: {
                 method: 'PATCH',
                 query: options.applicationQuery.value,
                 body: {
-                    expectedStatusId: options.application.value.statusId,
-                    expectedChanged: options.application.value.changed,
+                    expectedVersion: options.applicationResponse.value?.meta?.version,
                     note: statusRollbackNote.value
                 }
             });
@@ -539,7 +536,7 @@ export function useAdminApplicationStatusWorkflow(options: {
 
     async function correctApplicationStatus() {
         const target = selectedStatusCorrectionTarget.value;
-        if (!options.application.value?.statusId || !options.application.value.changed || !target || isCorrectingStatus.value) return;
+        if (!options.application.value?.statusId || !target || isCorrectingStatus.value) return;
 
         isCorrectingStatus.value = true;
         try {
@@ -548,8 +545,7 @@ export function useAdminApplicationStatusWorkflow(options: {
                 query: options.applicationQuery.value,
                 body: {
                     statusId: target.id,
-                    expectedStatusId: options.application.value.statusId,
-                    expectedChanged: options.application.value.changed,
+                    expectedVersion: options.applicationResponse.value?.meta?.version,
                     note: statusCorrectionNote.value
                 }
             });

@@ -3,18 +3,10 @@ import { formatDateTime } from '~/composables/useFormatters';
 import { resolveComponent, useId } from 'vue';
 import { parseSystemNote, type SystemNote } from '~/utils/comment-system-notes';
 import type { AdminApplicationEvents } from '~/types';
+import type { Comment, CommentAddedResult } from '~/types/application-comments';
 import { APPLICATION_MESSAGE_COMPOSER, isNewApplicantMessage } from '~/utils/application-events';
+import { staffMessagesPath } from '#shared/staff-message-path';
 import CommentLogEntry from './CommentLogEntry.vue';
-
-export interface Comment {
-    id: string
-    uuid?: string
-    body: string
-    authorRole: 'citizen' | 'staff'
-    visibility?: 'public' | 'internal'
-    createdAt: string
-    attachments?: { id?: string, url?: string, filename: string, size?: number }[]
-}
 
 type CommentAttachment = NonNullable<Comment['attachments']>[number];
 
@@ -42,6 +34,7 @@ const props = withDefaults(defineProps<{
     /** Staff composer only: send button text of the public mode, when "senden" would promise a recipient. */
     publicSendLabel?: string
     previewFileIds?: string[]
+    workspaceQuery?: Record<string, unknown>
 }>(), {
     events: undefined,
     authorRole: 'citizen',
@@ -52,14 +45,6 @@ const props = withDefaults(defineProps<{
     initialVisibility: 'public',
     publicSendLabel: undefined
 });
-
-/** What the server did with the message: the parent refreshes the case when its status moved. */
-export interface CommentAddedResult {
-    visibility: 'public' | 'internal'
-    attachmentCount: number
-    /** `true` when sending moved the application to the request-info status; `null` when the answer did not say. */
-    statusChanged: boolean | null
-}
 
 const emit = defineEmits<{
     commentAdded: [result: CommentAddedResult]
@@ -75,6 +60,10 @@ const { resolveApiErrorMessage } = useApiErrorMessage();
 // Perspective of the person looking at the thread: own messages are
 // right-aligned and labelled "you", the counterpart is named by role.
 const viewerRole = computed(() => props.authorRole ?? 'citizen');
+const isStaff = computed(() => viewerRole.value === 'staff');
+const messagePath = computed(() => isStaff.value
+    ? staffMessagesPath(props.applicationId)
+    : `/api/comments/${props.applicationId}`);
 const isLogVariant = computed(() => props.variant === 'log');
 
 // Only internal staff notes can be audit notes; a citizen cannot fake one.
@@ -136,7 +125,7 @@ const uploading = ref(false);
 const submitError = ref<string | null>(null);
 const threadContainer = ref<HTMLElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
-const uploadedAttachments = ref<{ id: number, filename: string }[]>([]);
+const uploadedAttachments = ref<{ id: number | string, filename: string }[]>([]);
 
 const sortedComments = computed(() => {
     return [...props.comments].sort(
@@ -243,11 +232,12 @@ async function uploadFiles(event: Event) {
         for (const file of files) {
             const formData = new FormData();
             formData.append('file', file);
-            const response = await $fetch<{ id: number, filename: string }>(
-                `/api/comments/${props.applicationId}/upload`,
+            const response = await $fetch<{ id: number | string, filename: string }>(
+                `${messagePath.value}/upload`,
                 {
                     method: 'POST',
                     credentials: 'include',
+                    ...(isStaff.value ? { query: props.workspaceQuery } : {}),
                     body: formData
                 }
             );
@@ -263,7 +253,7 @@ async function uploadFiles(event: Event) {
     }
 }
 
-function removeUploadedAttachment(id: number) {
+function removeUploadedAttachment(id: number | string) {
     uploadedAttachments.value = uploadedAttachments.value.filter(attachment => attachment.id !== id);
 }
 
@@ -274,6 +264,30 @@ function attachmentHref(attachment: CommentAttachment): string | undefined {
     return `/${path}`;
 }
 
+type MessageReply = { data?: { statusChanged?: unknown } } | null;
+
+function isMessageNetworkError(error: unknown): boolean {
+    // ofetch reports a transport failure as a FetchError without a response.
+    return error instanceof Error && error.name === 'FetchError' && !(error as { response?: unknown }).response;
+}
+
+function sendStaffMessage(text: string, visibility: 'public' | 'internal', attachments: (string | number)[]) {
+    const path = messagePath.value;
+    const options = {
+        method: 'POST' as const,
+        credentials: 'include' as const,
+        query: props.workspaceQuery,
+        headers: { 'X-Beantragt-Message-Action': crypto.randomUUID() },
+        body: { text, visibility, ...(attachments.length ? { attachments } : {}) },
+        retry: false as const
+    };
+    const request = () => $fetch<MessageReply>(path, options);
+    return request().catch((error: unknown) => {
+        if (isMessageNetworkError(error)) return request();
+        throw error;
+    });
+}
+
 async function submitReply() {
     if (!canSubmit.value) return;
 
@@ -281,19 +295,20 @@ async function submitReply() {
     submitError.value = null;
 
     const sentVisibility = props.allowInternal ? visibility.value : 'public';
-    const sentAttachmentCount = uploadedAttachments.value.length;
+    const attachmentIds = uploadedAttachments.value.map(attachment => attachment.id);
+    const text = replyBody.value.trim();
     try {
-        const response = await $fetch<{ data?: { statusChanged?: unknown } } | null>(`/api/comments/${props.applicationId}`, {
-            method: 'POST',
-            credentials: 'include',
-            body: {
-                body: replyBody.value.trim(),
-                ...(props.allowInternal ? { visibility: visibility.value } : {}),
-                ...(uploadedAttachments.value.length
-                    ? { attachmentIds: uploadedAttachments.value.map(attachment => attachment.id) }
-                    : {})
-            }
-        });
+        const response = isStaff.value
+            ? await sendStaffMessage(text, sentVisibility, attachmentIds)
+            : await $fetch<MessageReply>(messagePath.value, {
+                method: 'POST',
+                credentials: 'include',
+                body: {
+                    body: text,
+                    ...(props.allowInternal ? { visibility: sentVisibility } : {}),
+                    ...(attachmentIds.length ? { attachmentIds } : {})
+                }
+            });
 
         // The mode is kept on purpose.
         replyBody.value = '';
@@ -301,12 +316,13 @@ async function submitReply() {
         const statusChanged = response?.data?.statusChanged;
         emit('commentAdded', {
             visibility: sentVisibility,
-            attachmentCount: sentAttachmentCount,
+            attachmentCount: attachmentIds.length,
             statusChanged: typeof statusChanged === 'boolean' ? statusChanged : null
         });
         scrollToBottom();
     } catch (e: unknown) {
-        submitError.value = resolveApiErrorMessage(e, 'comments.sendError');
+        submitError.value = resolveApiErrorMessage(e,
+            isStaff.value && isMessageNetworkError(e) ? 'errors.comments.deliveryUnconfirmed' : 'comments.sendError');
     } finally {
         submitting.value = false;
     }
@@ -545,7 +561,7 @@ onMounted(() => {
               :color="canPreview(attachment) ? 'neutral' : undefined"
               :data-message-file="attachment.id"
               :target="!canPreview(attachment) && attachment.url ? '_blank' : undefined"
-              :rel="attachment.url ? 'noopener noreferrer' : undefined"
+              :rel="attachment.url ? (isStaff ? 'noopener' : 'noopener noreferrer') : undefined"
               class="flex max-w-full items-center gap-1.5 text-sm text-(--ui-primary) hover:underline"
               @click="canPreview(attachment) && emit('attachment', attachment, String(comment.id))"
             >

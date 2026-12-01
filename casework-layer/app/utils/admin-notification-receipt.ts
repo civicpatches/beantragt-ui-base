@@ -8,6 +8,7 @@ export interface AdminNotificationReceipt {
 type NotificationStatus
     = | 'sent'
       | 'failed'
+      | 'skipped_reserved_recipient'
       | 'skipped_self_assignment'
       | 'skipped_disabled'
       | 'skipped_no_recipient';
@@ -21,9 +22,10 @@ interface NotificationOutcome {
 const STATUS_PRIORITY: Record<NotificationStatus, number> = {
     failed: 0,
     sent: 1,
-    skipped_self_assignment: 2,
-    skipped_disabled: 3,
-    skipped_no_recipient: 4
+    skipped_reserved_recipient: 2,
+    skipped_self_assignment: 3,
+    skipped_disabled: 4,
+    skipped_no_recipient: 5
 };
 const VALID_STATUSES = new Set<string>(Object.keys(STATUS_PRIORITY));
 
@@ -74,12 +76,13 @@ export function resolveAdminNotificationReceipt(value: unknown): AdminNotificati
     }
 
     const messageKeys: Record<Exclude<NotificationStatus, 'sent' | 'failed'>, string> = {
+        skipped_reserved_recipient: 'admin.detail.notificationReceipt.skippedReservedRecipient',
         skipped_self_assignment: 'admin.detail.notificationReceipt.skippedSelfAssignment',
         skipped_disabled: 'admin.detail.notificationReceipt.skippedDisabled',
         skipped_no_recipient: 'admin.detail.notificationReceipt.skippedNoRecipient'
     };
     return {
         messageKey: messageKeys[outcome.status],
-        color: 'success'
+        color: outcome.status === 'skipped_reserved_recipient' ? 'warning' : 'success'
     };
 }

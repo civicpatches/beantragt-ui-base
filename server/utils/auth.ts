@@ -622,6 +622,10 @@ export function getOptionalServiceAuthHeader(): string {
     return `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
 }
 
+export function invalidateCsrfToken(cookieHeader: string): void {
+    csrfCache.delete(hashCookie(cookieHeader));
+}
+
 /**
  * Fetch a CSRF token from Drupal for cookie-based mutation requests.
  *
@@ -685,7 +689,7 @@ export async function fetchCsrfToken(cookieHeader: string, event?: H3Event, sign
 }
 
 /**
- * Perform an authenticated Drupal JSON:API request as the current browser user.
+ * Perform an authenticated Drupal request as the current browser user.
  * Mutations include the user's CSRF token so Drupal permissions remain the
  * source of truth instead of upgrading writes to the Nuxt service account.
  */
@@ -695,7 +699,9 @@ export async function drupalSessionFetch<T>(
     options: {
         method?: string
         body?: unknown
+        json?: boolean
         errorMessageCodes?: Record<string, string>
+        projectErrorDetails?: (statusCode: number, upstreamCode: string | undefined, body: string) => Record<string, unknown> | undefined
         expectedRevisionId?: number
         maxResponseBytes?: number
         signal?: AbortSignal
@@ -714,9 +720,10 @@ export async function drupalSessionFetch<T>(
 
     const method = (options.method || 'GET').toUpperCase();
     const cookieHeader = getHeader(event, 'cookie') || '';
+    const mediaType = options.json ? 'application/json' : 'application/vnd.api+json';
     const headers = buildDrupalRequestHeaders(event, {
-        accept: 'application/vnd.api+json',
-        contentType: 'application/vnd.api+json',
+        accept: mediaType,
+        contentType: mediaType,
         cookieHeader
     });
 
@@ -738,8 +745,9 @@ export async function drupalSessionFetch<T>(
     if (!response.ok) {
         const errorBody = await response.text().catch(() => '');
         const upstreamCode = upstreamDrupalErrorCode(errorBody, options.errorMessageCodes);
-        if (response.status === 403 && upstreamCode === 'errors.auth.csrfInvalid') {
-            csrfCache.delete(hashCookie(cookieHeader));
+        const projectedDetails = options.projectErrorDetails?.(response.status, upstreamCode, errorBody);
+        if (response.status === 403 && (upstreamCode === 'errors.auth.csrfInvalid' || upstreamCode === 'csrf.invalid')) {
+            invalidateCsrfToken(cookieHeader);
         }
         console.error(`[drupalSessionFetch] ${response.status} for ${path}`);
         throw createSafeError({
@@ -748,6 +756,7 @@ export async function drupalSessionFetch<T>(
             data: {
                 code: 'errors.server.drupalRequestFailed',
                 upstreamCode,
+                ...(projectedDetails ? { projectedDetails } : {}),
                 detail: clientDrupalErrorDetail(response.status, errorBody),
                 ...devDrupalErrorDebug(errorBody)
             }

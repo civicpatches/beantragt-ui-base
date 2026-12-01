@@ -1,5 +1,6 @@
 import type { ComputedRef, Ref } from 'vue';
-import type { Comment, CommentAddedResult } from '~/components/CommentThread.vue';
+import type { Comment, CommentAddedResult } from '~/types/application-comments';
+import { staffMessagesPath } from '#shared/staff-message-path';
 
 interface CommentsApplicationState {
     id: string
@@ -20,6 +21,7 @@ type MaybeComputedRef<T> = Ref<T> | ComputedRef<T>;
 export function useAdminApplicationComments(options: {
     application: MaybeComputedRef<CommentsApplicationState | null>
     workspaceKey?: MaybeComputedRef<string | null | undefined>
+    workspaceQuery?: MaybeComputedRef<Record<string, unknown>>
     beginSectionLoad?: () => () => void
     /** The page's refresh after a status change (case, history, transfers). */
     refreshAfterStatusChange?: () => Promise<unknown>
@@ -32,6 +34,7 @@ export function useAdminApplicationComments(options: {
     allowedNextStatuses?: MaybeComputedRef<CommentsNextStatus[]>
 }) {
     const { t } = useI18n();
+    const { resolveApiErrorMessage } = useApiErrorMessage();
     const beginSectionLoad = () => options.beginSectionLoad?.() ?? (() => {});
     const toast = useToast();
     const comments = ref<Comment[]>([]);
@@ -43,6 +46,7 @@ export function useAdminApplicationComments(options: {
      */
     const commentsLoaded = ref(false);
     const commentsLoadFailed = ref(false);
+    const commentsLoadError = ref<string>();
     let generation = 0;
 
     async function fetchComments() {
@@ -53,17 +57,19 @@ export function useAdminApplicationComments(options: {
         const current = ++generation;
         commentsLoading.value = true;
         commentsLoadFailed.value = false;
+        commentsLoadError.value = undefined;
         try {
             const data = await $fetch<Comment[]>(
-                `/api/comments/${applicationId}`
+                staffMessagesPath(applicationId), { query: options.workspaceQuery?.value }
             );
             if (current !== generation || options.application.value?.id !== applicationId) return;
             comments.value = Array.isArray(data) ? data : [];
             rendered();
-        } catch {
+        } catch (error: unknown) {
             if (current !== generation || options.application.value?.id !== applicationId) return;
             comments.value = [];
             commentsLoadFailed.value = true;
+            commentsLoadError.value = resolveApiErrorMessage(error, 'errors.comments.loadFailed');
         } finally {
             if (current === generation && options.application.value?.id === applicationId) {
                 commentsLoading.value = false;
@@ -83,6 +89,7 @@ export function useAdminApplicationComments(options: {
         ([id]) => {
             generation += 1;
             commentsLoadFailed.value = false;
+            commentsLoadError.value = undefined;
             comments.value = [];
             commentsLoaded.value = false;
             if (id) {
@@ -167,6 +174,7 @@ export function useAdminApplicationComments(options: {
         commentsLoading,
         commentsLoaded,
         commentsLoadFailed,
+        commentsLoadError,
         commentPublicHint,
         commentInitialVisibility,
         commentPublicSendLabel,

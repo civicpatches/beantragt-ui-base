@@ -6,8 +6,7 @@ import type {
 import { resolveAdminNotificationReceipt } from '~~/casework-layer/app/utils/admin-notification-receipt';
 
 interface DelegationApplicationState {
-    changed: string
-    revisionId: number | null
+    version: string | null
     /** For the toast after a hand-over that takes the case out of this workspace. */
     referenceNumber?: string
 }
@@ -16,12 +15,6 @@ type DelegationQuery = Record<string, unknown>;
 type MaybeComputedRef<T> = Ref<T> | ComputedRef<T>;
 
 interface DelegationResponse {
-    success?: boolean
-    revision_id?: number
-    target_org?: {
-        uuid?: string
-        label?: string
-    }
     notifications?: unknown
 }
 
@@ -109,8 +102,15 @@ export function useAdminApplicationDelegation(options: {
     }
 
     async function delegateTo(targetOrgUuid: string, note: string) {
-        if (!options.application.value || isDelegating.value || !canDelegate.value) return false;
+        const application = options.application.value;
+        if (!application || isDelegating.value || !canDelegate.value) return false;
+        if (!application.version) {
+            toast.add({ title: t('admin.detail.delegation.conflictError'), color: 'error' });
+            return false;
+        }
 
+        const name = targetLabel(targetOrgUuid);
+        const reference = application.referenceNumber;
         isDelegating.value = true;
         try {
             const response = await $fetch<DelegationResponse>(`/api/admin/applications/${options.applicationId}/delegate`, {
@@ -119,13 +119,10 @@ export function useAdminApplicationDelegation(options: {
                 body: {
                     targetOrgUuid,
                     note,
-                    expectedChanged: options.application.value.changed,
-                    expectedRevisionId: options.application.value.revisionId
+                    expectedVersion: application.version
                 }
             });
-            const name = response.target_org?.label || targetLabel(targetOrgUuid);
             const receipt = resolveAdminNotificationReceipt(response.notifications);
-            const reference = options.application.value.referenceNumber;
             const outcome = await handleRefreshAfterDelegation();
             // The person chose the office, so naming it reveals nothing (02 state "not in this office").
             toast.add({

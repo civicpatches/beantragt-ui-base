@@ -2,11 +2,30 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.11.0 (2026-12-01)
+
+### Features
+
+* **app:** load the new build on the next navigation after a deploy
+* **casework:** move assignment and delegation to the staff API
+* **casework:** move data corrections and their history to the staff API
+* **casework:** move staff messages and internal notes to the staff API
+* **casework:** move status, rollback, repair and deadline to the staff API
+* **casework:** read the deadline list from the staff API
+
+### Bug Fixes
+
+* **casework:** allow data corrections when the case form is archived
+* **casework:** keep the attachments core free of component imports
+* **deps:** pin cross-spawn to a patched release
+
 ## 0.10.0 (2026-11-30)
 
 Maintenance release without changes to this component.
 
 ## 0.9.0 (2026-11-29)
+
+The version number follows the joint release; this release adds no new features to the open edition.
 
 ### Bug Fixes
 

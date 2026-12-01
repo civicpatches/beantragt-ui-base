@@ -8,7 +8,7 @@ import { resolveComponent } from 'vue';
  * Used twice by the thread, for the folded older entries and for the newest
  * ones, so both look the same.
  */
-import type { Comment } from './CommentThread.vue';
+import type { Comment } from '~/types/application-comments';
 import type { SystemNote } from '~/utils/comment-system-notes';
 
 type CommentAttachment = NonNullable<Comment['attachments']>[number];
@@ -126,7 +126,7 @@ const timeInLine = computed(() => {
         :color="canPreview(attachment) ? 'neutral' : undefined"
         :data-message-file="attachment.id"
         :target="!canPreview(attachment) && attachment.url ? '_blank' : undefined"
-        :rel="attachment.url ? 'noopener noreferrer' : undefined"
+        :rel="attachment.url ? 'noopener' : undefined"
         class="flex max-w-full items-center gap-1.5 text-sm text-(--ui-primary) hover:underline"
         @click="canPreview(attachment) && emit('attachment', attachment)"
       >

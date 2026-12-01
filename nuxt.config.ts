@@ -371,6 +371,11 @@ export default defineNuxtConfig({
         }
     },
 
+    experimental: {
+        // The reload-on-new-build plugin handles both route chunk errors and manifest updates.
+        emitRouteChunkError: 'manual'
+    },
+
     compatibilityDate: '2025-03-26',
 
     nitro: {

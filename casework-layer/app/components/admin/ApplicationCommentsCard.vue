@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AppCard from '~/components/app/Card.vue';
 import type { AdminApplicationEvents } from '~/types';
-import type { Comment, CommentAddedResult } from '~/components/CommentThread.vue';
+import type { Comment, CommentAddedResult } from '~/types/application-comments';
 
 const props = withDefaults(defineProps<{
     comments: Comment[]
@@ -9,9 +9,11 @@ const props = withDefaults(defineProps<{
     previewFileIds?: string[]
     loading: boolean
     loadFailed?: boolean
+    loadError?: string
     /** The list has loaded once. Reloads after that keep the composer mounted. */
     loaded?: boolean
     applicationId: string
+    workspaceQuery?: Record<string, unknown>
     /** Help line of the mode "Nachricht an antragstellende Person" (mail and status). */
     publicHint?: string
     /** Mode the composer starts in: "Interne Notiz" for a batch case nobody can read online. */
@@ -47,6 +49,13 @@ defineExpose({
     icon="i-lucide-message-circle"
     :count="comments.length"
   >
+    <UAlert
+      v-if="loadError"
+      class="mb-4"
+      color="warning"
+      icon="i-lucide-triangle-alert"
+      :title="loadError"
+    />
     <div
       v-if="showSkeleton"
       class="space-y-3"
@@ -63,6 +72,7 @@ defineExpose({
       :events="events"
       :can-reply="true"
       :application-id="applicationId"
+      :workspace-query="workspaceQuery"
       author-role="staff"
       allow-internal
       variant="log"

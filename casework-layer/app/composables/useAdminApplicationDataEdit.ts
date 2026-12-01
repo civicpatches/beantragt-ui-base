@@ -2,6 +2,7 @@ import type { ComputedRef, Ref } from 'vue';
 import { useConditionalFields } from '~/composables/useConditionalFields';
 import type { FormField, FormSchema } from '~/types/form';
 import type { ApplicationDataEditBlockedReason } from '~/types/admin';
+import { getLocalizedFormFieldLabel, getLocalizedFormSectionTitle } from '~/utils/form-schema';
 import {
     applicationDataErrorDetails,
     DATA_EDIT_REASON_MAX_LENGTH,
@@ -16,18 +17,19 @@ import {
     collectApplicationEditValidationIssues,
     collectHiddenApplicationEditFieldRemovals,
     createApplicationEditVisibilityPredicate,
-    isApplicationEditRefusalReason
+    isApplicationEditRefusalReason,
+    refusalReasonOfIssue
 } from '~~/casework-layer/app/utils/application-edit-data';
 
 interface ApplicationDataEditState {
     data: Record<string, unknown>
-    changed: string
     /** `bulk` for batch applications: only they store entry columns (Rule U). */
     origin?: string | null
 }
 
 interface ApplicationDataEditResponseState {
     meta?: {
+        version?: string | null
         protectedDataRedacted?: boolean
         canEditData?: boolean
         editDataBlockedReason?: ApplicationDataEditBlockedReason | null
@@ -49,7 +51,7 @@ export function useAdminApplicationDataEdit(options: {
     applicationQuery: MaybeComputedRef<ApplicationDataEditQuery>
     refreshApplication: () => Promise<unknown>
 }) {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const toast = useToast();
     const { resolveApiErrorMessage } = useApiErrorMessage();
 
@@ -60,7 +62,7 @@ export function useAdminApplicationDataEdit(options: {
     const dataEditReasonError = ref('');
     const dataEditNotice = ref('');
     const transferLocked = ref(false);
-    let originalApplication: ApplicationDataEditState | null = null;
+    let originalApplication: (ApplicationDataEditState & { version?: string | null }) | null = null;
     const editData = ref<Record<string, unknown>>({});
     const editFieldErrors = ref<Record<string, string>>({});
     /**
@@ -112,7 +114,7 @@ export function useAdminApplicationDataEdit(options: {
     const columnDependentIds = computed(() => new Set(editEntrySections.value.flatMap(entrySection => entrySection.section.fields
         .filter(field => !entrySection.fieldIds.includes(field.id) && field.conditionalOn && entrySection.fieldIds.includes(field.conditionalOn.fieldId))
         .map(field => field.id))));
-    /** The rule the proxy and Drupal apply to them: visible when at least one entry meets the condition. */
+    /** Matches Drupal: visible when at least one entry meets the condition. */
     const columnAwareVisibility = computed(() => createApplicationEditVisibilityPredicate(editVisibilitySchema.value, editData.value, editEntryColumnIds.value));
     function isEditFieldVisible(fieldId: string): boolean {
         if (editEntryColumnIds.value.has(fieldId)) return true;
@@ -152,7 +154,11 @@ export function useAdminApplicationDataEdit(options: {
     function startDataEdit() {
         const formSchema = options.schema.value;
         if (!options.application.value || !formSchema || dataEditDisabled.value) return;
-        originalApplication = { ...options.application.value, data: cloneApplicationData(options.application.value.data) };
+        originalApplication = {
+            ...options.application.value,
+            data: cloneApplicationData(options.application.value.data),
+            version: options.applicationResponse.value?.meta?.version
+        };
         editData.value = cloneApplicationData(originalApplication.data);
         dataEditNotice.value = '';
         editInitialVisibleFieldIds.value = collectVisibleFieldIds(formSchema);
@@ -282,11 +288,14 @@ export function useAdminApplicationDataEdit(options: {
             }
             // The summary names the field; the message under the field says what to do without quoting the
             // label.
-            const message = formatEditValidationError(field, issue);
+            const fileHint = field.type === 'file' ? t('admin.detail.fieldHint.fileRequired') : null;
+            const message = fileHint
+                ? t('admin.detail.fieldRefusedSummary', { label: field.label, hint: fileHint })
+                : formatEditValidationError(field, issue);
             messages.push(message);
             if (!nextFieldErrors[field.id]) {
                 nextFieldErrors[field.id] = message;
-                nextInlineErrors[field.id] = formatEntryFieldError(issue);
+                nextInlineErrors[field.id] = fileHint ?? formatEntryFieldError(issue);
                 targets.push({ label: field.label, fieldId: field.id });
             }
             firstErrorTarget ??= { fieldId: field.id };
@@ -301,32 +310,67 @@ export function useAdminApplicationDataEdit(options: {
     }
 
     /**
-     * A refusal that names a field (the proxy's own check or Drupal's message read back): the hint says what to
+     * A refusal that names a field: the hint says what to
      * do at the field (or the entry's field) when it is on the page, the summary names it. Returns the summary.
      */
-    function placeServerRefusal(error: unknown): string | null {
-        const data = applicationDataErrorDetails(error);
-        if (!data || typeof data.field !== 'string' || !isApplicationEditRefusalReason(data.reason)) return null;
-        const hint = t(`admin.detail.fieldHint.${data.reason}`);
-        const label = typeof data.label === 'string' ? data.label : data.field;
-        let summary: string;
-        if (typeof data.number === 'number' && typeof data.sectionId === 'string') {
-            const entryKey = `${data.sectionId}#${data.number - 1}`;
-            editEntryErrors.value = { [entryKey]: { [data.field]: hint } };
+    function placeServerRefusal(data: Record<string, unknown> | undefined, formSchema: FormSchema): string | null {
+        if (!data || typeof data.field !== 'string') return null;
+        const { field: fieldId, number, validationReason } = data;
+        let { sectionId, section } = data;
+        let label = typeof data.label === 'string' ? data.label : fieldId;
+        let hint: string;
+        let hasEditableControl = true;
+        if (typeof validationReason === 'string') {
+            // The page already holds the pinned form revision, including archived forms.
+            const formSection = formSchema.sections.find(candidate =>
+                (sectionId == null || candidate.id === sectionId) && candidate.fields.some(field => field.id === fieldId));
+            const field = formSection?.fields.find(candidate => candidate.id === fieldId);
+            if (!formSection || !field) return null;
+            label = getLocalizedFormFieldLabel(field, locale.value, field.label || field.id);
+            sectionId = formSection.id;
+            const entries = editEntrySections.value.find(candidate => candidate.section.id === sectionId && candidate.fieldIds.includes(field.id));
+            section = entries ? formSection.title : getLocalizedFormSectionTitle(formSection, locale.value);
+            hasEditableControl = field.type !== 'file' && validationReason !== 'hidden';
+            if (typeof number === 'number' && (!entries || number < 1 || number > entries.length)) return null;
+            if (entries && number === undefined && (validationReason === 'type' || validationReason === 'length')) {
+                const message = validationReason === 'type'
+                    ? t('errors.applications.entryColumn', { section, label })
+                    : t('admin.detail.fieldRefusedSummary', {
+                        label,
+                        hint: t('errors.applications.entryCount', { section, expected: entries.length })
+                    });
+                editErrorSummary.value = [message];
+                return message;
+            }
+            hint = validationReason === 'read_only'
+                ? t('admin.detail.editFilesReason')
+                : t(`admin.detail.fieldHint.${refusalReasonOfIssue(field, validationReason)}`);
+        } else {
+            if (!isApplicationEditRefusalReason(data.reason)) return null;
+            hint = t(`admin.detail.fieldHint.${data.reason}`);
+        }
+        const entry = typeof number === 'number' && typeof sectionId === 'string';
+        const name = typeof validationReason === 'string' && section ? `${section}, ${label}` : label;
+        const summary = entry
+            ? t('admin.detail.entryErrorSummary', { section: section ?? '', number, label, message: hint })
+            : t('admin.detail.fieldRefusedSummary', { label: name, hint });
+        editErrorSummary.value = [summary];
+        // A hidden or read-only field has no editable control to focus.
+        if (!hasEditableControl) return summary;
+        if (entry) {
+            const entryKey = `${sectionId}#${number - 1}`;
+            editEntryErrors.value = { [entryKey]: { [fieldId]: hint } };
             editFieldErrors.value = {};
             editFieldInlineErrors.value = {};
-            summary = t('admin.detail.entryErrorSummary', { section: data.section ?? '', number: data.number, label, message: hint });
-            firstErrorTarget = { fieldId: data.field, entryKey };
-            editErrorTargets.value = [{ label: t('admin.detail.entryFieldName', { section: data.section ?? '', number: data.number, label }), fieldId: data.field, entryKey }];
+            firstErrorTarget = { fieldId, entryKey };
+            editErrorTargets.value = [{ label: t('admin.detail.entryFieldName', { section: section ?? '', number, label }), fieldId, entryKey }];
         } else {
-            editFieldErrors.value = { [data.field]: hint };
-            editFieldInlineErrors.value = { [data.field]: hint };
+            editFieldErrors.value = { [fieldId]: hint };
+            editFieldInlineErrors.value = { [fieldId]: hint };
             editEntryErrors.value = {};
-            summary = t('admin.detail.fieldRefusedSummary', { label, hint });
-            firstErrorTarget = { fieldId: data.field };
-            editErrorTargets.value = [{ label, fieldId: data.field }];
+            firstErrorTarget = { fieldId };
+            editErrorTargets.value = [{ label: name, fieldId }];
         }
-        editErrorSummary.value = [summary];
         return summary;
     }
 
@@ -379,12 +423,13 @@ export function useAdminApplicationDataEdit(options: {
                 query: options.applicationQuery.value,
                 body: {
                     data,
-                    expectedChanged: original.changed,
+                    expectedVersion: original.version,
                     reason
                 }
             });
         } catch (e: unknown) {
-            const code = applicationDataErrorDetails(e)?.code;
+            const errorData = applicationDataErrorDetails(e);
+            const code = errorData?.code;
             if (typeof code === 'string' && showReasonError(code)) return false;
             isDataEditReasonOpen.value = false;
             if (code === DATA_EDIT_TRANSFER_LOCKED || code === 'errors.applications.dataConflict') {
@@ -396,13 +441,15 @@ export function useAdminApplicationDataEdit(options: {
             }
             // A refusal that names a field goes to the field and the summary; any other refusal (conflict, busy,
             // the server's generic sentence) is the card's one-sentence alert. No toast either way.
-            const placed = placeServerRefusal(e);
+            const placed = placeServerRefusal(errorData, formSchema);
             if (!placed) {
                 editFieldErrors.value = {};
                 editFieldInlineErrors.value = {};
                 editEntryErrors.value = {};
                 editErrorTargets.value = [];
-                editErrorSummary.value = [resolveApiErrorMessage(e, 'admin.detail.dataSaveError')];
+                editErrorSummary.value = [errorData?.validationReason
+                    ? t('errors.applications.saveRefused')
+                    : resolveApiErrorMessage(e, 'admin.detail.dataSaveError')];
             }
             if (placed) await focusFirstEditError();
             return false;

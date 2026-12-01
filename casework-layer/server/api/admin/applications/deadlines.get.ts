@@ -1,26 +1,29 @@
 import { setPrivateNoStore } from '~~/server/utils/request-security';
 import { resolveRequiredAdminWorkspace } from '~~/casework-layer/server/utils/admin-workspace';
+import { staffWorkspaceParams } from '~~/casework-layer/server/utils/staff-applications';
 
-interface JsonApiRelationship {
-    data?: { id?: string, type?: string } | Array<{ id?: string, type?: string }> | null
-}
-
-interface JsonApiResource {
-    id?: string
-    type?: string
-    attributes?: Record<string, unknown>
-    relationships?: Record<string, JsonApiRelationship>
-}
-
-interface JsonApiPageResponse {
-    data?: JsonApiResource[]
-    included?: unknown[]
-    links?: {
-        next?: { href?: string } | string | null
+interface StaffDeadlineApplication {
+    id: string
+    referenceNumber: string
+    referenceNumberIsFallback: boolean
+    dueDate?: string
+    form: { id?: string, title: string }
+    status: {
+        id?: string
+        code: string
+        label?: string
+        color?: string
+        isTerminal?: boolean
+        semanticFlags: string[]
     }
 }
 
-type JsonApiNextLink = { href?: string } | string | null | undefined;
+interface StaffDeadlinePage {
+    data: StaffDeadlineApplication[]
+    meta: {
+        page: { hasMore: boolean, nextOffset?: number }
+    }
+}
 
 type DeadlineBucket = 'overdue' | 'today' | 'soon';
 
@@ -89,96 +92,23 @@ function daysBetween(fromDay: string, toDay: string): number {
     return Math.round((to - from) / 86_400_000);
 }
 
-function relationshipId(resource: JsonApiResource, field: string): string | null {
-    const data = resource.relationships?.[field]?.data;
-    if (!data || Array.isArray(data)) return null;
-    return data.id || null;
-}
+function reminderFromApplication(item: StaffDeadlineApplication, todayKey: string): DeadlineReminder | null {
+    const { form, status } = item;
+    const dueDate = dateOnlyValue(item.dueDate);
+    if (!dueDate || status.isTerminal || status.semanticFlags.some(flag => COMPLETED_FLAGS.has(flag))) return null;
 
-function includedMap(included: unknown): Map<string, JsonApiResource> {
-    const map = new Map<string, JsonApiResource>();
-    if (!Array.isArray(included)) return map;
-    for (const item of included) {
-        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-        const resource = item as JsonApiResource;
-        if (resource.type && resource.id) {
-            map.set(`${resource.type}:${resource.id}`, resource);
-        }
-    }
-    return map;
-}
-
-function semanticFlags(status: JsonApiResource | undefined): string[] {
-    const raw = status?.attributes?.field_semantic_flags;
-    if (!Array.isArray(raw)) return [];
-    return raw
-        .map((item): string | null => {
-            if (typeof item === 'string') return item;
-            if (item && typeof item === 'object' && 'value' in item) {
-                return stringValue((item as { value?: unknown }).value);
-            }
-            return null;
-        })
-        .filter((value): value is string => !!value);
-}
-
-function isCompletedStatus(status: JsonApiResource | undefined): boolean {
-    if (status?.attributes?.field_is_terminal === true) return true;
-    return semanticFlags(status).some(flag => COMPLETED_FLAGS.has(flag));
-}
-
-function statusKey(status: JsonApiResource | undefined, fallback: string): string {
-    return stringValue(status?.attributes?.field_machine_name)
-      || stringValue(status?.attributes?.label)
-      || fallback;
-}
-
-function statusLabel(status: JsonApiResource | undefined, fallback: string): string {
-    return stringValue(status?.attributes?.label) || fallback;
-}
-
-function statusColor(status: JsonApiResource | undefined): string | null {
-    return stringValue(status?.attributes?.field_color);
-}
-
-function nextOffsetFromLink(link: JsonApiNextLink, fallbackOffset: number): number | null {
-    const href = typeof link === 'string' ? link : link?.href;
-    if (!href) return null;
-    try {
-        const url = new URL(href, 'https://beantragt.local');
-        const raw = url.searchParams.get('page[offset]');
-        const parsed = raw ? Number(raw) : NaN;
-        return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallbackOffset;
-    } catch {
-        return fallbackOffset;
-    }
-}
-
-function reminderFromApplication(
-    item: JsonApiResource,
-    includedByKey: Map<string, JsonApiResource>,
-    todayKey: string,
-    horizonKey: string
-): DeadlineReminder | null {
-    const dueDate = dateOnlyValue(item.attributes?.field_due_date);
-    if (!dueDate || dueDate > horizonKey) return null;
-
-    const statusId = relationshipId(item, 'field_workflow_status') || 'unknown';
-    const status = includedByKey.get(`workflow_status--workflow_status:${statusId}`);
-    if (isCompletedStatus(status)) return null;
-
-    const schemaId = relationshipId(item, 'field_schema') || 'unknown';
-    const schema = includedByKey.get(`form_schema--form_schema:${schemaId}`);
+    const statusId = status.id || 'unknown';
+    const statusLabel = stringValue(status.label);
     const daysDelta = daysBetween(todayKey, dueDate);
     const bucket: DeadlineBucket = daysDelta < 0 ? 'overdue' : daysDelta === 0 ? 'today' : 'soon';
 
     return {
-        id: item.id || '',
-        referenceNumber: stringValue(item.attributes?.field_reference_number),
-        formLabel: stringValue(schema?.attributes?.label) || schemaId,
-        statusKey: statusKey(status, statusId),
-        statusLabel: statusLabel(status, statusId),
-        statusColor: statusColor(status),
+        id: item.id,
+        referenceNumber: item.referenceNumberIsFallback ? null : stringValue(item.referenceNumber),
+        formLabel: form.id ? stringValue(form.title) || form.id : 'unknown',
+        statusKey: stringValue(status.code) || statusLabel || statusId,
+        statusLabel: statusLabel || statusId,
+        statusColor: stringValue(status.color),
         dueDate,
         bucket,
         daysDelta
@@ -196,52 +126,36 @@ export default defineEventHandler(async (event) => {
     const todayKey = zonedDayKey(new Date(), REPORT_TIME_ZONE);
     const horizonKey = addDays(todayKey, horizonDays);
 
-    const apiQuery = new URLSearchParams({
-        'sort': 'field_due_date,created',
-        'include': 'field_schema,field_workflow_status',
-        'fields[application--application]': 'field_reference_number,created,changed,field_due_date,field_schema,field_workflow_status',
-        'fields[form_schema--form_schema]': 'label',
-        'fields[workflow_status--workflow_status]': 'label,field_machine_name,field_color,field_is_terminal,field_semantic_flags'
-    });
-    await applyAdminJurisdictionFilter(event, apiQuery, 'field_jurisdiction', { required: true });
-    apiQuery.set('filter[due-to][condition][path]', 'field_due_date');
-    apiQuery.set('filter[due-to][condition][operator]', '<=');
-    apiQuery.set('filter[due-to][condition][value]', horizonKey);
+    const apiQuery = staffWorkspaceParams(workspace);
+    apiQuery.set('sort', 'dueDate');
+    apiQuery.set('dueBefore', horizonKey);
 
     try {
         const reminders: DeadlineReminder[] = [];
-        const includedByKey = new Map<string, JsonApiResource>();
         let offset = 0;
         let fetched = 0;
         let truncated = false;
 
         while (fetched < APPLICATION_PAGE_CAP) {
-            apiQuery.set('page[limit]', String(PAGE_LIMIT));
-            apiQuery.set('page[offset]', String(offset));
-            const response = await drupalSessionFetch<JsonApiPageResponse>(
+            apiQuery.set('limit', String(Math.min(PAGE_LIMIT, APPLICATION_PAGE_CAP - fetched)));
+            apiQuery.set('offset', String(offset));
+            const { data, meta: { page } } = await drupalSessionFetch<StaffDeadlinePage>(
                 event,
-                `/jsonapi/application/application?${apiQuery.toString()}`
+                `/api/v1/staff/applications?${apiQuery}`,
+                { json: true }
             );
 
-            for (const [key, value] of includedMap(response.included).entries()) {
-                includedByKey.set(key, value);
-            }
-
-            const data = Array.isArray(response.data) ? response.data : [];
             fetched += data.length;
             for (const item of data) {
-                const reminder = reminderFromApplication(item, includedByKey, todayKey, horizonKey);
+                const reminder = reminderFromApplication(item, todayKey);
                 if (reminder) {
                     reminders.push(reminder);
                 }
             }
 
-            const nextOffset = nextOffsetFromLink(response.links?.next, offset + data.length);
-            if (nextOffset === null || data.length === 0) break;
-            offset = nextOffset;
-            if (fetched >= APPLICATION_PAGE_CAP) {
-                truncated = true;
-            }
+            if (!page.hasMore || data.length === 0) break;
+            truncated = fetched >= APPLICATION_PAGE_CAP;
+            offset = page.nextOffset ?? offset + data.length;
         }
 
         reminders.sort((a, b) =>

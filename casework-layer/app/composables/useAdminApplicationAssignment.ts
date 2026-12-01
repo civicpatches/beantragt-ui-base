@@ -8,8 +8,7 @@ import { resolveAdminNotificationReceipt } from '~~/casework-layer/app/utils/adm
 export const UNASSIGNED_ASSIGNEE_VALUE = '__unassigned__';
 
 interface AssignmentApplicationState {
-    changed: string
-    revisionId: number | null
+    version: string | null
 }
 
 interface AssignmentResponse {
@@ -168,10 +167,11 @@ export function useAdminApplicationAssignment(options: {
         clearAssigneeSaveError();
         assigneeSaveErrorSource.value = source;
         assignmentSaveAnnouncement.value = '';
-        if (options.application.value.revisionId === null) {
+        const expectedVersion = options.application.value.version;
+        if (!expectedVersion) {
             assigneeSaveError.value = {
-                kind: 'error',
-                message: t('admin.applications.loadError'),
+                kind: 'conflict',
+                message: t('admin.detail.assignment.conflictError'),
                 statusCode: null
             };
             return false;
@@ -183,12 +183,10 @@ export function useAdminApplicationAssignment(options: {
                 method: 'PATCH',
                 query: options.applicationQuery.value,
                 body: {
-                    assignmentType: selection.assignmentType,
                     assigneeId: selection.assigneeId,
                     teamId: selection.teamId,
                     ...(selection.note?.trim() ? { note: selection.note.trim() } : {}),
-                    expectedChanged: options.application.value.changed,
-                    expectedRevisionId: options.application.value.revisionId
+                    expectedVersion
                 }
             });
             await options.refreshApplication();

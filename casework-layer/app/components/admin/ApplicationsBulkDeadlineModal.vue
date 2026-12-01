@@ -129,12 +129,12 @@ function requestClose() {
 }
 
 async function writeDeadline(row: ApplicationRow, dueDate: string | null, query: Record<string, unknown>): Promise<string | null> {
-    if (!row.changed) return t('errors.admin.deadlineConflict');
+    if (!row.version) return t('errors.admin.deadlineConflict');
     try {
         await $fetch(`/api/admin/applications/${row.id}/deadline`, {
             method: 'PATCH',
             query,
-            body: { dueDate, expectedChanged: row.changed }
+            body: { dueDate, expectedVersion: row.version }
         });
         return null;
     } catch (error) {

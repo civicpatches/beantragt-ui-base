@@ -4897,6 +4897,7 @@ export default {
                 option: 'Bitte eine der angebotenen Möglichkeiten wählen.',
                 tooShort: 'Bitte mehr Zeichen eintragen.',
                 tooLong: 'Bitte weniger Zeichen eintragen.',
+                length: 'Bitte die Länge der Eingabe prüfen.',
                 pattern: 'Bitte im passenden Format eintragen.',
                 belowMin: 'Bitte einen größeren Wert eintragen.',
                 aboveMax: 'Bitte einen kleineren Wert eintragen.',
@@ -4939,6 +4940,7 @@ export default {
                 skippedSelfAssignment: 'Keine Benachrichtigungsmail bei Selbstzuweisung.',
                 skippedDisabled: 'Keine Benachrichtigungsmail, da die Benachrichtigungsvorlage deaktiviert ist.',
                 skippedNoRecipient: 'Keine Benachrichtigungsmail, da kein Empfänger verfügbar ist oder die Zuweisung entfernt wurde.',
+                skippedReservedRecipient: 'Die Benachrichtigungsmail wurde nicht versendet, weil die Empfängeradresse für den Demobetrieb reserviert ist.',
                 failed: 'Die Änderung wurde gespeichert, aber die Benachrichtigungsmail konnte nicht versendet werden.'
             },
             assignment: {
@@ -6686,7 +6688,8 @@ export default {
             bodyEmpty: 'Bitte schreiben Sie eine Nachricht oder fügen Sie eine Anlage hinzu.',
             bodyTooLong: 'Nachricht darf maximal 5000 Zeichen lang sein.',
             loadFailed: 'Nachrichten konnten nicht geladen werden.',
-            sendFailed: 'Nachricht konnte nicht gesendet werden.'
+            sendFailed: 'Nachricht konnte nicht gesendet werden.',
+            deliveryUnconfirmed: 'Der Versand konnte nicht bestätigt werden. Laden Sie die Nachrichten neu und prüfen Sie, ob Ihre Nachricht oder Notiz gespeichert wurde.'
         },
         auth: {
             csrfInvalid: 'Die Sicherheitsprüfung ist fehlgeschlagen. Laden Sie die Seite neu und versuchen Sie es erneut.',
@@ -6716,9 +6719,11 @@ export default {
             assigneesLoadFailed: 'Zuweisungsziele konnten nicht geladen werden.',
             assignmentConflict: 'Der Antrag wurde inzwischen geändert. Bitte laden Sie ihn neu.',
             assignmentUpdateFailed: 'Die Zuweisung konnte nicht gespeichert werden.',
+            assignmentTargetIneligible: 'Die gewählte Person oder das gewählte Team kann diesem Antrag nicht zugewiesen werden.',
             delegationInvalidRequest: 'Die Angaben zur Weitergabe sind ungültig.',
             delegationConflict: 'Der Antrag wurde inzwischen geändert. Bitte laden Sie ihn neu.',
             delegationFailed: 'Die Zuständigkeit konnte nicht geändert werden.',
+            delegationTargetIneligible: 'Die gewählte Dienststelle kann die Zuständigkeit für diesen Antrag nicht übernehmen.',
             deliveriesLoadFailed: 'Die Zustellversuche konnten nicht geladen werden.',
             deliveryInvalidRequest: 'Ungültige Zustellungsanfrage.',
             deliveryDispatchFailed: 'Die Zustellung konnte nicht gestartet werden.',

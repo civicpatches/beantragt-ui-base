@@ -5,6 +5,7 @@ import type {
     AdminApplicationDetailResponse,
     AdminApplicationProof
 } from '~/types';
+import type { Comment } from '~/types/application-comments';
 import type { ApplicationAttachmentUpload, FormField, FormSchema } from '~/types/form';
 import { getLocalizedFormSectionTitle } from '~/utils/form-schema';
 import { splitRepeatedSections, type ApplicationDataSectionView } from '~~/casework-layer/app/utils/application-data-sections';
@@ -169,12 +170,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+function messageFileKey(fileId: string, message: Pick<Comment, 'authorRole' | 'visibility' | 'createdAt'>): string {
+    // The attachment projection still identifies the message with a legacy number.
+    return `${fileId}:${message.authorRole}:${message.visibility}:${Date.parse(message.createdAt)}`;
+}
+
 export function useAdminApplicationAttachments(options: {
     applicationId: string
     application: MaybeComputedRef<ApplicationLike | null | undefined>
     schema: MaybeComputedRef<FormSchema | null>
     applicationResponse: MaybeComputedRef<AdminApplicationDetailResponse | null | undefined>
     applicationQuery: MaybeComputedRef<AttachmentQuery>
+    messages?: MaybeComputedRef<Comment[]>
     isAdmin: MaybeComputedRef<boolean>
     booleanLabels: MaybeComputedRef<{ yes: string, no: string }>
     refreshApplication: () => Promise<unknown>
@@ -232,9 +239,27 @@ export function useAdminApplicationAttachments(options: {
         return ids;
     });
 
+    const messageFiles = computed(() => {
+        const files = new Map<string, { messageId: string, url?: string }>();
+        for (const message of options.messages?.value ?? []) {
+            for (const file of message.attachments ?? []) {
+                if (file.id) files.set(messageFileKey(file.id, message), { messageId: message.id, url: file.url });
+            }
+        }
+        return files;
+    });
     const applicationAttachments = computed<AdminApplicationAttachment[]>(() =>
         (options.applicationResponse.value?.meta?.attachments ?? [])
             .filter(attachment => !locallyDeletedAttachmentIds.value.has(attachment.id))
+            .map((attachment) => {
+                if (!options.messages || !attachment.comment || !attachment.fileId) return attachment;
+                const message = messageFiles.value.get(messageFileKey(attachment.fileId, attachment.comment));
+                return {
+                    ...attachment,
+                    comment: { ...attachment.comment, id: message?.messageId ?? attachment.comment.id },
+                    url: message?.url ?? ''
+                };
+            })
     );
     const proofCompleteness = computed(() => options.applicationResponse.value?.meta?.proofCompleteness);
     const usesProofProjection = computed(() => options.application.value?.origin === 'bulk' || proofCompleteness.value !== undefined);
@@ -413,6 +438,10 @@ export function useAdminApplicationAttachments(options: {
      */
     function attachmentViewerDocument(attachment: AdminApplicationAttachment): ViewerDocument | null {
         if (!canPreviewAttachment(attachment)) return null;
+        const fileUrl = options.messages && attachment.comment
+            ? attachment.url.split('?')[0]
+            : `/api/admin/applications/${options.applicationId}/attachments/${attachment.id}/preview`;
+        if (!fileUrl) return null;
         const mime: ViewerDocument['mime'] = isAttachmentPreviewImage(attachment)
             ? (/png/i.test(attachment.mimeType) || /\.png$/i.test(attachment.filename) ? 'image/png' : 'image/jpeg')
             : 'application/pdf';
@@ -425,7 +454,7 @@ export function useAdminApplicationAttachments(options: {
             mime,
             pageCount: 0,
             state: null,
-            fileUrl: `/api/admin/applications/${options.applicationId}/attachments/${attachment.id}/preview`
+            fileUrl
         };
     }
 
@@ -446,7 +475,7 @@ export function useAdminApplicationAttachments(options: {
     );
 
     const attachmentAnalysisModalCanDownload = computed(() =>
-        analysisAttachment.value ? !isQuarantinedAttachment(analysisAttachment.value) : false
+        analysisAttachment.value ? Boolean(analysisAttachment.value.url) && !isQuarantinedAttachment(analysisAttachment.value) : false
     );
 
     function quarantineMessage(attachment: AdminApplicationAttachment): string {

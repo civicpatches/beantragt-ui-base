@@ -12,15 +12,14 @@ export function applicationDataErrorDetails(error: unknown): Record<string, unkn
 }
 
 export interface ApplicationDataCorrection {
-    kind: 'data_edited'
-    revisionId: number
+    id: string
     timestamp: string
-    author: { id: number | null, label: string | null }
+    author: { name: string } | null
     reason: string | null
-    changes: Array<{ field: string, oldValue: unknown, hadOldValue: boolean }>
+    changes: Array<{ field: string, before: unknown, after: unknown }>
 }
 
 export interface ApplicationDataCorrectionPage {
     dataCorrections: ApplicationDataCorrection[]
-    dataCorrectionsNextBefore: number | null
+    dataCorrectionsNextBefore: string | null
 }

@@ -16,6 +16,7 @@ export function applicationListRows(response: AdminApplicationsResponse, formId?
             : undefined);
         return {
             id: item.id,
+            version: item.attributes.version,
             referenceNumber: item.attributes.field_reference_number ?? '',
             statusId,
             email: item.attributes.field_applicant_email ?? null,
