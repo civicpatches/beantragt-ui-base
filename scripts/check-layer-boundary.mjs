@@ -82,6 +82,7 @@ export const CASEWORK_ROUTE_FILES = [
     'server/api/admin/applications/[id]/delegate.post.ts',
     'server/api/admin/applications/[id]/status-correction.patch.ts',
     'server/api/admin/applications/[id]/status-rollback.patch.ts',
+    'server/api/admin/applications/[id]/attachments/index.get.ts',
     'server/api/admin/applications/[id]/attachments/[attachmentId].delete.ts',
     'server/api/admin/applications/[id]/attachments/[attachmentId]/preview.get.ts',
     'server/api/admin/applications/[id]/attachments/[attachmentId]/download.get.ts',

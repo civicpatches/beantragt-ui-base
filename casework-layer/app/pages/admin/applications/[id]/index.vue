@@ -96,24 +96,25 @@ const { data: response, status, error, refresh } = await useFetch<AdminApplicati
                 }
             }
         },
+        retry: 0,
         getCachedData: () => undefined,
         watch: [eventScope]
     }
 );
 
-async function refreshAttachmentAnalysis(signal: AbortSignal) {
+async function refreshAttachmentAnalysis(signal?: AbortSignal) {
     const previous = response.value;
     const accessContext = layoutContextKey.value;
     const generation = requestGeneration();
     const acknowledgement = requestAcknowledgement();
     // A background analysis refresh must leave the open case and its form
     // state intact on a network error.
-    const updated = await staffFetch<AdminApplicationDetailResponse>(`/api/admin/applications/${applicationId}`, {
+    const updated = await staffFetch<Pick<AdminApplicationDetailResponse, 'meta'>>(`/api/admin/applications/${applicationId}/attachments`, {
         query: applicationQuery.value,
         signal,
         retry: 0
     });
-    if (signal.aborted || response.value !== previous || layoutContextKey.value !== accessContext || !previous) return;
+    if (signal?.aborted || response.value !== previous || layoutContextKey.value !== accessContext || !previous) return;
     if (updated.meta?.attachmentLoadFailed || !updated.meta?.attachments) throw new Error('Attachments unavailable');
     response.value = {
         ...previous,
@@ -386,7 +387,7 @@ const {
     commentPublicSendLabel,
     onCommentAdded
 } = useAdminApplicationComments({
-    refreshAttachments: refresh,
+    refreshAttachments: () => refreshAttachmentAnalysis().catch(() => {}),
     application,
     workspaceKey: selectedWorkspaceKey,
     workspaceQuery: applicationQuery,

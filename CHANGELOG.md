@@ -2,6 +2,16 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.12.0 (2026-12-04)
+
+### Features
+
+* **casework:** read the case detail from the staff API
+
+### Bug Fixes
+
+* **casework:** display office names and keep slugs searchable
+
 ## 0.11.0 (2026-12-01)
 
 ### Features

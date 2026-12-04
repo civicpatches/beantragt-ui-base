@@ -1,4 +1,4 @@
-import { fetchStaffApplicationDetail, staffWorkspaceParams } from '../../../../../utils/staff-applications';
+import { fetchStaffApplicationEvents, staffWorkspaceParams } from '../../../../../utils/staff-applications';
 import {
     DATA_EDIT_HISTORY_CURSOR_INVALID,
     type ApplicationDataCorrection,
@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
     const workspace = await resolveRequiredAdminWorkspace(event);
     const query = getQuery(event);
     if (query.includeDataCorrections !== '1') {
-        const { events } = await fetchStaffApplicationDetail(event, workspace, id, { eventsOnly: true });
+        const events = await fetchStaffApplicationEvents(event, workspace, id);
         return { meta: { events } };
     }
 

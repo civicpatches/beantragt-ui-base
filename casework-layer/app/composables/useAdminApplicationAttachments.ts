@@ -185,7 +185,7 @@ export function useAdminApplicationAttachments(options: {
     isAdmin: MaybeComputedRef<boolean>
     booleanLabels: MaybeComputedRef<{ yes: string, no: string }>
     refreshApplication: () => Promise<unknown>
-    refreshAttachmentAnalysis?: (signal: AbortSignal) => Promise<unknown>
+    refreshAttachmentAnalysis: (signal: AbortSignal) => Promise<unknown>
 }) {
     const { locale, t } = useI18n();
     const toast = useToast();
@@ -395,7 +395,6 @@ export function useAdminApplicationAttachments(options: {
         schema: options.schema,
         applicationQuery: options.applicationQuery,
         isAdmin: options.isAdmin,
-        refreshApplication: options.refreshApplication,
         refreshAttachmentAnalysis: options.refreshAttachmentAnalysis,
         attachments: applicationAttachments,
         current: analysisAttachment,

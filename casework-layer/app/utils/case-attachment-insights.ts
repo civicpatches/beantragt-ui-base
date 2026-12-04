@@ -34,8 +34,7 @@ export interface CaseAttachmentsCore {
     schema: MaybeComputedRef<FormSchema | null>
     applicationQuery: MaybeComputedRef<Record<string, unknown>>
     isAdmin: MaybeComputedRef<boolean>
-    refreshApplication: () => Promise<unknown>
-    refreshAttachmentAnalysis?: (signal: AbortSignal) => Promise<unknown>
+    refreshAttachmentAnalysis: (signal: AbortSignal) => Promise<unknown>
     /** The loaded attachments without the ones deleted here. */
     attachments: ComputedRef<AdminApplicationAttachment[]>
     /** The attachment shown in the slide-over. */

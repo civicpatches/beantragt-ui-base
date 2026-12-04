@@ -2496,6 +2496,10 @@ export default {
                 finished: 'Batch completed',
                 allDecided: 'All {count} applications have been decided.',
                 missing: 'Missing: {proofs}.',
+                submittedProofFailure: '{proof} submitted, {reason}.',
+                submittedProofUnaccepted: '{proof} submitted but not accepted.',
+                payPeriodOutdated: 'pay period is out of date',
+                criterionNotMet: 'requirement “{criterion}” not met',
                 unavailable: 'This function is not available yet.',
                 fallback: 'Existing check results are shown. Decisions are not available yet.',
                 looseFiles: '{count} loose files remain with the batch.',
@@ -6548,6 +6552,7 @@ export default {
             schemaVersion: 'Form schema version at application time',
             schemaChangedAt: 'Form schema last changed on',
             revision: 'Revision',
+            revisionValue: 'Revision {revision}',
             sourcePath: 'Source path',
             changedAt: 'Last changed on',
             generatedAt: 'Archive print generated on'

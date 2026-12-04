@@ -10,8 +10,9 @@ export interface WorkspacePaletteItem {
     /** Stable key: workspace key for switch entries, or an action id. */
     id: string
     label: string
-    /** Searchable secondary text (parent/jurisdiction context). */
-    suffix?: string
+    /** Visible name of the parent unit. */
+    description?: string
+    searchSlug?: string
     icon: string
     /** Marks the entry as the active workspace (no-op on select). */
     active?: boolean
@@ -29,6 +30,7 @@ export interface WorkspacePaletteGroup {
  */
 export interface WorkspacePaletteLabels {
     citizenView: string
+    unnamedWorkspace: string
     jurisdictions: string
     /** Group label for orgs, may embed the active jurisdiction label. */
     organisations: string
@@ -81,7 +83,7 @@ export function buildWorkspacePaletteGroups(
         groups.push({
             id: 'jurisdictions',
             label: labels.jurisdictions,
-            items: jurisdictions.map(workspace => toItem(workspace, selectedKey, labels.current))
+            items: jurisdictions.map(workspace => toItem(workspace, selectedKey, labels))
         });
     }
 
@@ -95,29 +97,30 @@ export function buildWorkspacePaletteGroups(
         groups.push({
             id: 'organisations',
             label: labels.organisations,
-            items: scopedOrganisations.map(workspace => toItem(workspace, selectedKey, labels.current))
+            items: scopedOrganisations.map(workspace => toItem(workspace, selectedKey, labels))
         });
     }
 
     return groups;
 }
 
+export function workspacePaletteName(workspace: AdminWorkspace): string | undefined {
+    return [workspace.organisationLabel, workspace.label].find((label): label is string => !!label?.trim() && label !== workspace.slug);
+}
+
 function toItem(
     workspace: AdminWorkspace,
     selectedKey: string | null,
-    currentSuffix: string
+    labels: WorkspacePaletteLabels
 ): WorkspacePaletteItem {
     const isCurrent = workspace.key === selectedKey;
-    const contextParts = [workspace.parentLabel, workspace.slug].filter(
-        (part): part is string => typeof part === 'string' && part.length > 0
-    );
+    const name = workspacePaletteName(workspace) || labels.unnamedWorkspace;
 
     return {
         id: workspace.key,
-        label: isCurrent ? `${workspace.label} ${currentSuffix}` : workspace.label,
-        // `suffix` is part of the palette's fuzzy-search index (label + suffix),
-        // so parentLabel + slug become searchable here.
-        suffix: contextParts.length > 0 ? contextParts.join(' · ') : undefined,
+        label: isCurrent ? `${name} ${labels.current}` : name,
+        description: workspace.parentLabel && workspace.parentLabel !== workspace.jurisdictionSlug ? workspace.parentLabel : undefined,
+        searchSlug: workspace.slug,
         icon: isCurrent
             ? ICON_CURRENT
             : workspace.type === 'organisation'

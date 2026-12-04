@@ -83,6 +83,7 @@ const { data: response, status, error } = await useFetch<AdminApplicationDetailR
     {
         key: `print-application-${applicationId}`,
         query: applicationQuery,
+        retry: 0,
         watch: [selectedWorkspaceKey]
     }
 );
@@ -243,7 +244,13 @@ const archiveSourcePath = computed(() => {
 
 const archiveRows = computed(() => buildPrintArchiveRows([
     { key: 'applicationId', label: t('print.archive.applicationId'), value: application.value?.id },
-    { key: 'revision', label: t('print.archive.revision'), value: response.value?.meta?.assignmentRevisionId },
+    {
+        key: 'revision',
+        label: t('print.archive.revision'),
+        value: response.value?.meta?.revisionSequence
+            ? t('print.archive.revisionValue', { revision: response.value.meta.revisionSequence })
+            : null
+    },
     { key: 'schemaId', label: t('print.archive.schemaId'), value: schemaId.value },
     { key: 'schemaVersion', label: t('print.archive.schemaVersion'), value: schemaVersion.value },
     { key: 'schemaChangedAt', label: t('print.archive.schemaChangedAt'), value: schemaChangedDate.value },

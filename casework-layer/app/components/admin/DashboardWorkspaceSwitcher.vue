@@ -8,6 +8,7 @@ import {
 } from '~/utils/public-form-path';
 import {
     buildWorkspacePaletteGroups,
+    workspacePaletteName,
     WORKSPACE_PALETTE_CITIZEN_VIEW_ID
 } from '~~/casework-layer/app/utils/workspace-palette';
 import {
@@ -62,9 +63,14 @@ const catalogLoadedJurisdiction = ref<string | null>(null);
 
 const activeJurisdictionSlug = computed(() => currentWorkspace.value?.jurisdictionSlug ?? null);
 
-const activeJurisdictionLabel = computed(() =>
-    currentWorkspace.value?.jurisdictionLabel || currentWorkspace.value?.label || null
-);
+const activeJurisdictionLabel = computed(() => {
+    const workspace = currentWorkspace.value;
+    return workspace?.jurisdictionLabel === workspace?.jurisdictionSlug ? null : workspace?.jurisdictionLabel || null;
+});
+const currentWorkspaceName = computed(() => {
+    const workspace = currentWorkspace.value;
+    return workspace ? workspacePaletteName(workspace) || t('nav.workspace') : t('common.appName');
+});
 
 const knownWorkspaceKeys = computed(() => new Set(workspaces.value.map(workspace => workspace.key)));
 
@@ -97,38 +103,26 @@ const catalogAvailable = computed(() =>
     && catalogCoversAdminWorkspaces.value
 );
 
-/**
- * Code breadcrumb for the trigger pill. When a catalog org is selected, derive
- * the ancestor path (`VIII / 23 / 232`) from its catalog node; otherwise show a
- * single non-navigable segment (the jurisdiction label, or its short code at
- * jur-level / for jurisdictions without a catalog) so the pill never breaks.
- */
+/** The current name and, when available, the name of its parent in the catalog. */
 const triggerBreadcrumbItems = computed(() => {
-    const workspace = currentWorkspace.value;
     const selectedOrgSlug = currentWorkspace.value?.organisationSlug ?? null;
     const orgNode = catalogAvailable.value && selectedOrgSlug
         ? catalogOrgBySlug.value.get(selectedOrgSlug) ?? null
         : null;
 
-    if (!orgNode && workspace?.type === 'organisation') {
-        const organisationName = workspace.organisationLabel || workspace.label || workspace.organisationSlug || workspace.slug;
-        return buildOrgBreadcrumbItems(null, {
-            code: organisationName,
-            label: organisationName,
-            slug: selectedOrgSlug
-        });
-    }
-
     return buildOrgBreadcrumbItems(orgNode, {
-        code: workspace?.label || activeJurisdictionLabel.value || t('orgSwitcher.allShort'),
-        label: workspace?.label || activeJurisdictionLabel.value || t('orgSwitcher.allShort'),
+        code: currentWorkspaceName.value,
+        label: currentWorkspaceName.value,
         slug: selectedOrgSlug
+    }).slice(-2).filter(item => item.isCurrent || item.label !== item.slug).map((item) => {
+        const label = item.label !== item.slug ? item.label : currentWorkspaceName.value;
+        return { ...item, label, code: label };
     });
 });
 
 const triggerChangeLabel = computed(() =>
     t('functionSearch.openSearchCurrent', {
-        workspace: currentWorkspace.value?.label || activeJurisdictionLabel.value || t('common.appName')
+        workspace: currentWorkspaceName.value
     })
 );
 
@@ -162,7 +156,7 @@ watch(activeJurisdictionSlug, () => {
 });
 
 const currentInitial = computed(() =>
-    currentWorkspace.value?.label?.trim().charAt(0).toUpperCase() || 'B'
+    currentWorkspaceName.value.trim().charAt(0).toUpperCase() || 'B'
 );
 
 const selectedPublicWorkspace = computed(() => publicWorkspaceFromKey(selectedWorkspaceKey.value));
@@ -288,16 +282,6 @@ function onCloseAutoFocus(event: Event) {
     }
 }
 
-function typeLabel(type: string): string {
-    const key = `orgSwitcher.types.${type}`;
-    const translated = t(key);
-    return translated === key ? type : translated;
-}
-
-function childCountLabel(count: number): string {
-    return t('orgSwitcher.children', { count });
-}
-
 const orgGroupLabel = computed(() =>
     activeJurisdictionLabel.value
         ? `${t('workspaceSwitcher.organisations')} · ${activeJurisdictionLabel.value}`
@@ -320,6 +304,7 @@ const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
         selectedWorkspaceKey.value,
         {
             citizenView: t('nav.citizenView'),
+            unnamedWorkspace: t('nav.workspace'),
             jurisdictions: t('workspaceSwitcher.jurisdictions'),
             organisations: orgGroupLabel.value,
             current: `(${t('common.current')})`
@@ -338,7 +323,8 @@ const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
             label: group.label,
             items: group.items.map<CommandPaletteItem>(item => ({
                 label: item.label,
-                suffix: item.suffix,
+                description: item.description,
+                searchSlug: item.searchSlug,
                 icon: item.icon,
                 active: item.active,
                 disabled: item.disabled,
@@ -381,7 +367,7 @@ const groups = computed<CommandPaletteGroup<CommandPaletteItem>[]>(() => {
  * Whether the dialog shows organisation entries right now. The catalog group
  * is filtered here (`ignoreFilter`) and always keeps its reset row, which is
  * the whole jurisdiction, not an organisation. The flat group is filtered
- * inside the palette by Fuse (threshold 0.1 over label and suffix),
+ * inside the palette by Fuse (threshold 0.1 over name, parent and slug),
  * approximated by a substring test.
  */
 const organisationEntriesShown = computed(() => {
@@ -390,7 +376,7 @@ const organisationEntriesShown = computed(() => {
     if (organisations.length === 0) return false;
     const term = searchTerm.value.trim().toLocaleLowerCase('de');
     if (!term || group?.ignoreFilter) return true;
-    return organisations.some(item => [item.label, item.suffix].some(text =>
+    return organisations.some(item => [item.label, item.description, item.searchSlug].some(text =>
         typeof text === 'string' && text.toLocaleLowerCase('de').includes(term)
     ));
 });
@@ -414,13 +400,12 @@ function buildCatalogGroup(jurisdictionSlug: string): CommandPaletteGroup<Comman
         },
         ...matches.map<CommandPaletteItem>((org) => {
             const isCurrent = org.slug === selectedOrgSlug;
+            const parent = org.pathLabels.at(-2);
             return {
                 id: orgCatalogItemId(jurisdictionSlug, org.slug),
-                slot: 'org',
-                // label is required by the palette type and is the screen-reader
-                // text; the rich visual is rendered via the #org slot.
-                label: `${org.code} ${org.label}`,
-                org,
+                label: org.label !== org.slug ? org.label : t('nav.workspace'),
+                description: parent && parent !== org.pathSlugs.at(-2) ? parent : undefined,
+                icon: isCurrent ? 'i-lucide-check' : 'i-lucide-building-2',
                 active: isCurrent,
                 disabled: isCurrent,
                 onSelect: (event: Event) => onSelectCatalog(event, jurisdictionSlug, org.slug)
@@ -431,7 +416,6 @@ function buildCatalogGroup(jurisdictionSlug: string): CommandPaletteGroup<Comman
     return {
         id: 'organisations',
         label: orgGroupLabel.value,
-        slot: 'org',
         ignoreFilter: true,
         items
     };
@@ -545,7 +529,7 @@ defineShortcuts({
       />
     </UButton>
 
-    <!-- Expanded trigger. In the dashboard header this gets room for long org paths. -->
+    <!-- Expanded trigger. In the dashboard header this gets room for long names. -->
     <div
       v-else
       :class="props.placement === 'header'
@@ -581,19 +565,10 @@ defineShortcuts({
           :placeholder="t('workspaceSwitcher.searchPlaceholder')"
           :loading="isLoading"
           :close="true"
-          :fuse="{ resultLimit: 50 }"
+          :fuse="{ resultLimit: 50, fuseOptions: { keys: ['searchSlug'] } }"
           :ui="paletteUi"
           class="h-[min(70vh,42rem)]"
         >
-          <template #org="{ item }">
-            <AdminOrgCatalogItem
-              v-if="item.org"
-              :org="item.org"
-              :active="item.active"
-              :type-label="typeLabel"
-              :child-count-label="childCountLabel"
-            />
-          </template>
           <template #org-reset="{ item }">
             <AdminOrgCatalogItem
               reset

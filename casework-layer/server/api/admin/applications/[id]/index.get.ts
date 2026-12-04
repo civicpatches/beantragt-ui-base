@@ -1,169 +1,39 @@
-/**
- * Internal staff response for the Nuxt UI, not part of /api/v1.
- * GET /api/admin/applications/:id
- *
- * The v1 detail supplies the case version and permissions. Its workflow
- * supplies transition rules. Legacy reads still supply the intake schema,
- * attachments and display metadata for the detail view.
- *
- * `meta.attachments[]`: the plain fields of each row (`PLAIN_ATTACHMENT_FIELDS`)
- * plus what a layer registered for the row (`caseAttachmentResponseExtras`,
- * contract 4.2). Pro adds analysis, guard and the batch pre-check; the
- * open build sends the plain fields only.
- */
-import { setPrivateNoStore } from '~~/server/utils/request-security';
+/** Internal Nuxt response for the case detail and print views. */
+import { requireSameOriginRequest, setPrivateNoStore } from '~~/server/utils/request-security';
 import { normalizeApplicationConsents } from '~~/app/utils/application-consent';
-import type { AdminApplicationProof, AdminApplicationProofCompleteness, ApplicationDataEditBlockedReason } from '~~/app/types/admin';
-import {
-    buildEffectiveApplicationWorkflow,
-    type ApplicationWorkflowJsonApiResource,
-    type EffectiveAllowedNext,
-    type EffectiveApplicationTransitions
-} from '../../../../utils/application-workflow-transitions';
+import type { AdminApplicationRollbackStatus, ApplicationDataEditBlockedReason } from '~~/app/types/admin';
 import {
     allowedNextWithoutAttributes,
     fetchApplicationWorkflowSource,
     projectWorkflowTransitions,
-    includeWorkflowStatuses,
-    type ApplicationWorkflowSource
+    workflowStatusResource
 } from '../../../../utils/application-workflow-source';
 import {
     fetchStaffApplicationDetail,
     staffApplicationJsonApiAttributes,
-    stripDrupalInternalId,
+    staffWorkspaceParams,
     type StaffWorkflowStatusProjection
 } from '../../../../utils/staff-applications';
-import {
-    fetchLegacyApplicationDetail,
-    fetchLegacyWorkflowDisplay,
-    legacyApplicationId
-} from '../../../../utils/legacy-application-detail';
-import { caseAttachmentResponseExtras } from '../../../../utils/case-response-extensions';
-import { toPublicDrupalUrl } from '../../../../utils/public-drupal-url';
+import { fetchLegacyApplicationAttachments } from '../../../../utils/legacy-application-attachments';
 
-interface StatusRollbackTargetResponse {
-    available?: boolean
-    /** Expose only the rollback refusal reasons the page can display. */
-    reason?: unknown
-    currentStatus?: {
-        id?: string
-        internalId?: number
-        label?: string
-        machineName?: string
-        color?: string
-        icon?: string
-    }
-    targetStatus?: {
-        id?: string
-        internalId?: number
-        label?: string
-        machineName?: string
-        color?: string
-        icon?: string
-    }
-    currentStatusRevision?: {
-        id?: number
-        created?: number
-        authorName?: string
-        authorSystem?: boolean
-    }
+interface SubmittedForm {
+    id: string
+    title: string
+    schemaVersion: number
+    pinned: boolean
+    fallbackReason: 'revision_missing' | 'no_pin' | null
+    changedAt: string
+    schema: Record<string, unknown>
+    workflowDefinition: {
+        statuses: Array<{ attributes: Array<{ code: string, description: string }> }>
+        transitions: Array<{ attributes: Array<{ code: string, description: string }> }>
+    } | null
 }
 
-/** The fields of an attachment row the route passes on itself; every other key comes from a registered extension. */
-const PLAIN_ATTACHMENT_FIELDS: ReadonlySet<string> = new Set([
-    'id', 'type', 'fieldId', 'fileId', 'comment', 'filename', 'url', 'mimeType', 'size', 'scanStatus', 'scanMessage', 'canResolveQuarantine', 'createdAt'
-]);
+const schemaType = 'form_schema--form_schema';
+const statusType = 'workflow_status--workflow_status';
 
-interface AdminAttachmentRow {
-    id?: string
-    type?: 'application_attachment'
-    fieldId?: string
-    filename?: string
-    url?: string
-    mimeType?: string
-    size?: number
-    scanStatus?: string
-    scanMessage?: string
-    canResolveQuarantine?: boolean
-    createdAt?: string
-    /** Keys only an extension passes on (analysis, guard, pre-check). */
-    [key: string]: unknown
-}
-
-interface AdminAttachmentResponse {
-    data?: AdminAttachmentRow[]
-    meta?: { proofCompleteness?: AdminApplicationProofCompleteness }
-}
-
-function attachmentProofCompleteness(
-    projection: AdminApplicationProofCompleteness | undefined,
-    visibleIds: ReadonlySet<unknown>
-): AdminApplicationProofCompleteness | undefined {
-    if (projection === undefined) return undefined;
-    const isCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
-    const statuses: AdminApplicationProof['status'][] = ['present', 'missing', 'illegible', 'needs_review'];
-    if (projection?.available !== true || !isCount(projection.required) || !isCount(projection.present)
-      || !isCount(projection.missing) || projection.present + projection.missing > projection.required
-      || !Array.isArray(projection.proofs) || !Array.isArray(projection.unassignedAttachmentIds)
-      || projection.proofs.some(proof => !proof || typeof proof.fieldId !== 'string' || typeof proof.label !== 'string'
-        || typeof proof.required !== 'boolean' || (proof.personIndex !== null && !isCount(proof.personIndex))
-        || !statuses.includes(proof.status) || !Array.isArray(proof.attachmentIds))) {
-        return { available: false };
-    }
-    return {
-        available: true,
-        required: projection.required,
-        present: projection.present,
-        missing: projection.missing,
-        proofs: projection.proofs.map(({ fieldId, label, required, personIndex, status, attachmentIds }) => ({
-            fieldId, label, required, personIndex, status,
-            attachmentIds: attachmentIds.filter(id => visibleIds.has(id))
-        })),
-        unassignedAttachmentIds: projection.unassignedAttachmentIds.filter(id => visibleIds.has(id))
-    };
-}
-
-/**
- * One row of `meta.attachments`. Keys keep Drupal's order: a plain field or an extension key stands where Drupal sent
- * it; extension keys Drupal did not send follow the last plain field (before the pre-check block Drupal appends last),
- * which is where the route put them before the seam. An extension cannot replace a plain field.
- */
-function attachmentResponseRow(raw: AdminAttachmentRow & { fieldId: string, url: string }): Record<string, unknown> {
-    const extras = caseAttachmentResponseExtras(raw, { fieldId: raw.fieldId });
-    const entries: Array<[string, unknown]> = [];
-    let afterLastPlain = 0;
-    for (const key of Object.keys(raw)) {
-        if (PLAIN_ATTACHMENT_FIELDS.has(key)) {
-            entries.push([key, key === 'url' ? toPublicDrupalUrl(raw.url) : raw[key]]);
-            afterLastPlain = entries.length;
-        } else if (Object.hasOwn(extras, key)) {
-            entries.push([key, extras[key]]);
-        }
-    }
-    const added = Object.entries(extras).filter(([key]) => !PLAIN_ATTACHMENT_FIELDS.has(key) && !Object.hasOwn(raw, key));
-    entries.splice(afterLastPlain, 0, ...added);
-    return Object.fromEntries(entries);
-}
-
-interface ProtectedApplicationDataResponse {
-    data?: Record<string, unknown>
-    meta?: {
-        protected_data_redacted?: boolean
-        schema?: {
-            id?: string
-            type?: 'form_schema--form_schema'
-            attributes?: Record<string, unknown>
-        } | null
-    }
-}
-
-type PublicRollbackStatus = Omit<NonNullable<StatusRollbackTargetResponse['targetStatus']>, 'internalId'>;
-type PublicRollbackRevision = Omit<NonNullable<StatusRollbackTargetResponse['currentStatusRevision']>, 'id'>;
-
-function publicRollbackStatus(
-    status: StatusRollbackTargetResponse['targetStatus'] | StaffWorkflowStatusProjection
-): PublicRollbackStatus | undefined {
-    if (!status) return undefined;
+function rollbackStatusSummary(status: StaffWorkflowStatusProjection): AdminApplicationRollbackStatus {
     return {
         id: status.id,
         label: status.label ?? undefined,
@@ -173,240 +43,149 @@ function publicRollbackStatus(
     };
 }
 
-function publicRollbackRevision(
-    revision: StatusRollbackTargetResponse['currentStatusRevision']
-): PublicRollbackRevision | undefined {
-    if (!revision) return undefined;
-    const { id: _id, ...publicRevision } = revision;
-    return publicRevision;
+function detailError(statusCode: number, code: string) {
+    return createSafeError({ statusCode, message: code, data: { code } });
 }
 
 export default defineEventHandler(async (event) => {
     await requireStaff(event);
+    requireSameOriginRequest(event);
     setPrivateNoStore(event);
 
     const id = getRouterParam(event, 'id');
-
-    if (!id) {
-        throw createSafeError({
-            statusCode: 400,
-            message: 'errors.applications.idMissing',
-            data: { code: 'errors.applications.idMissing' }
-        });
-    }
-
+    if (!id) throw detailError(400, 'errors.applications.idMissing');
     validateUuid(id, 'applicationId');
 
     try {
         const workspace = await resolveRequiredAdminWorkspace(event);
-        const response = await fetchLegacyApplicationDetail(event, id);
-        const data = Array.isArray(response.data) ? response.data[0] : null;
-        if (!data) {
-            throw createSafeError({
-                statusCode: 404,
-                message: 'errors.applications.notFound',
-                data: { code: 'errors.applications.notFound' }
-            });
-        }
-        const includedByKey = new Map<string, unknown>();
-        const included = Array.isArray(response.included) ? response.included : [];
-        for (const item of included as ApplicationWorkflowJsonApiResource[]) {
-            if (item.id && item.type) {
-                includedByKey.set(`${item.type}:${item.id}`, item);
-            }
-        }
+        // This is the only read in the view that can reveal protected answers.
+        const { application, version, events, protectedDataRedacted } = await fetchStaffApplicationDetail(event, workspace, id);
+        const [submittedForm, workflow, attachmentMeta] = await Promise.all([
+            drupalSessionFetch<{ data: SubmittedForm }>(
+                event,
+                `/api/v1/staff/applications/${id}/submitted-form?${staffWorkspaceParams(workspace)}`,
+                { json: true }
+            ).then(({ data }) => data).catch((error: unknown) => {
+                const failure = error as { statusCode?: number, data?: { upstreamCode?: unknown } } | null;
+                if (failure?.statusCode === 404 && failure.data?.upstreamCode === 'form.revision_not_found') return null;
+                throw error;
+            }),
+            fetchApplicationWorkflowSource(event, workspace, id).catch(() => null),
+            fetchLegacyApplicationAttachments(event, id)
+        ]);
 
-        const applicationResource = data as {
-            attributes?: Record<string, unknown>
-            relationships?: Record<string, { data?: { id?: string, type?: string } | Array<{ id?: string, type?: string }> | null }>
-        };
-        const assignmentRevisionId = Number(applicationResource.attributes?.drupal_internal__revision_id);
-        const { application: staffApplication, version, events: pendingEvents } = await fetchStaffApplicationDetail(event, workspace, id);
-        applicationResource.attributes = {
-            ...(applicationResource.attributes || {}),
-            ...staffApplicationJsonApiAttributes(staffApplication, {
-                includeCrm: true,
-                includeWorkflowAttributes: true
-            })
-        };
-        const internalId = legacyApplicationId(applicationResource);
-        let protectedDataRedacted = false;
-        const blockedReason = staffApplication.canEditDataReason;
+        const schemaId = submittedForm?.id ?? application.form?.id;
+        const statusId = application.status?.id;
+        const currentStatus = statusId ? { ...application.status, id: statusId } : null;
+        const canChangeStatus = workflow !== null && application.canChangeStatus === true;
+        const transitions = canChangeStatus && currentStatus
+            ? projectWorkflowTransitions(workflow, currentStatus.allowedNextIds ?? [], currentStatus.machineName ?? currentStatus.code ?? '')
+            : [];
+        const correctionTargetIds = canChangeStatus ? workflow.correctionTargets.map(target => target.id) : [];
+        const reviewCode = workflow ? application.status?.reviewCode : null;
+        const rollback = canChangeStatus ? workflow.rollbackPreview : null;
+        const rollbackRefused = rollback?.unavailableReason === 'target_not_in_workflow';
+        const candidate = canChangeStatus ? workflow.rollbackTarget ?? (rollbackRefused ? rollback.excludedStatus : null) : null;
+        // The workflow read follows the versioned detail. Avoid pairing a
+        // colleague's newer rollback preview with the previous status snapshot.
+        const latest = application.timeline?.at(-1);
+        const previous = application.timeline?.at(-2);
+        const rollbackStatus = candidate && candidate.id !== statusId
+          && (!latest?.id || latest.id === statusId)
+          && (!previous?.id || previous.id === candidate.id)
+            ? candidate
+            : null;
+        const previewRevision = rollback?.currentStatusRevision;
+        const revision = !latest?.timestamp || !previewRevision?.created
+          || Date.parse(latest.timestamp) === previewRevision.created * 1000
+            ? previewRevision
+            : null;
+
+        const statuses = new Map((workflow?.statuses ?? []).map(status => [status.id, status]));
+        for (const { status } of workflow?.allowedTargets ?? []) statuses.set(status.id, status);
+        for (const status of workflow?.correctionTargets ?? []) statuses.set(status.id, status);
+        if (rollbackStatus) statuses.set(rollbackStatus.id, rollbackStatus);
+        if (currentStatus) statuses.set(currentStatus.id, currentStatus);
+        const included = [...statuses.values()].map(workflowStatusResource);
+        const formResource = submittedForm
+            ? {
+                id: submittedForm.id,
+                type: schemaType,
+                attributes: {
+                    label: submittedForm.title,
+                    field_schema: { value: JSON.stringify(submittedForm.schema) },
+                    field_workflow_definition: submittedForm.workflowDefinition
+                        ? { value: JSON.stringify(submittedForm.workflowDefinition) }
+                        : null,
+                    field_version: submittedForm.schemaVersion,
+                    changed: submittedForm.changedAt
+                }
+            }
+            : schemaId
+                ? { id: schemaId, type: schemaType, attributes: { label: application.form?.title } }
+                : null;
+        const blockedReason = application.canEditDataReason;
         const editDataBlockedReason: ApplicationDataEditBlockedReason | null
             = blockedReason === 'permission' || blockedReason === 'protected' || blockedReason === 'transfer' || blockedReason === 'schema'
                 ? blockedReason
                 : null;
-        let attachments: Array<Record<string, unknown>> = [];
-        let proofCompleteness: AdminApplicationProofCompleteness | undefined;
-        let attachmentLoadFailed = false;
-        let workflowSource: ApplicationWorkflowSource | null = null;
-        if (Number.isInteger(internalId) && internalId > 0) {
-            const protectedData = await drupalSessionFetch<ProtectedApplicationDataResponse>(
-                event,
-                `/api/admin/applications/${internalId}/data`
-            );
-            protectedDataRedacted = protectedData.meta?.protected_data_redacted === true;
-            applicationResource.attributes = {
-                ...(applicationResource.attributes || {}),
-                field_data: JSON.stringify(protectedData.data || {})
-            };
-            const revisionSchema = protectedData.meta?.schema;
-            if (revisionSchema?.id && revisionSchema.type === 'form_schema--form_schema') {
-                includedByKey.set(`form_schema--form_schema:${revisionSchema.id}`, {
-                    id: revisionSchema.id,
-                    type: revisionSchema.type,
-                    attributes: revisionSchema.attributes || {}
-                });
-            }
-
-            try {
-                workflowSource = await fetchApplicationWorkflowSource(event, workspace, id);
-            } catch {
-                // Keep the detail available with workflow actions disabled.
-            }
-
-            try {
-                const attachmentResponse = await drupalSessionFetch<AdminAttachmentResponse>(
-                    event,
-                    `/api/admin/applications/${internalId}/attachments`
-                );
-                attachments = (attachmentResponse.data || []).filter((attachment): attachment is AdminAttachmentRow & { fieldId: string, url: string } =>
-                    attachment.type === 'application_attachment'
-                    && typeof attachment.id === 'string'
-                    && typeof attachment.fieldId === 'string'
-                    && typeof attachment.filename === 'string'
-                    && typeof attachment.url === 'string'
-                ).map(attachmentResponseRow);
-                proofCompleteness = attachmentProofCompleteness(attachmentResponse.meta?.proofCompleteness, new Set(attachments.map(row => row.id)));
-            } catch (attachmentError: unknown) {
-                attachmentLoadFailed = true;
-                console.warn(
-                    `[admin] Could not load attachments for application ${id}:`,
-                    attachmentError instanceof Error ? attachmentError.message : attachmentError
-                );
-            }
-        }
-
-        const workflowApplication = data as ApplicationWorkflowJsonApiResource;
-        const schemaRelationship = workflowApplication.relationships?.field_schema?.data;
-        const statusRelationship = workflowApplication.relationships?.field_workflow_status?.data;
-        const workflowSchemaId = schemaRelationship && !Array.isArray(schemaRelationship) ? schemaRelationship.id : null;
-        const workflowStatusId = statusRelationship && !Array.isArray(statusRelationship) ? statusRelationship.id : null;
-        const effectiveAllowedNext: EffectiveAllowedNext = {};
-        const effectiveTransitions: EffectiveApplicationTransitions = {};
-        if (workflowSchemaId && workflowStatusId) {
-            effectiveAllowedNext[workflowSchemaId] = { [workflowStatusId]: [] };
-            effectiveTransitions[workflowSchemaId] = { [workflowStatusId]: [] };
-        }
-        const canChangeStatus = workflowSource !== null && staffApplication.canChangeStatus === true;
-        const matchingStatus = workflowStatusId === staffApplication.status?.id;
-        const statusWorkflow = canChangeStatus && matchingStatus ? workflowSource : null;
-        if (statusWorkflow && workflowSchemaId && workflowStatusId) {
-            const definition = statusWorkflow.allowedTargets.length
-                ? await fetchLegacyWorkflowDisplay(event, internalId)
-                : null;
-            const built = await buildEffectiveApplicationWorkflow(
-                event,
-                [workflowApplication],
-                includedByKey,
-                undefined,
-                { [workflowSchemaId]: definition }
-            );
-            includeWorkflowStatuses(includedByKey, statusWorkflow);
-            const transitions = projectWorkflowTransitions(
-                statusWorkflow,
-                staffApplication.status?.allowedNextIds ?? [],
-                staffApplication.status?.code ?? '',
-                built.transitions[workflowSchemaId]?.[workflowStatusId] ?? []
-            );
-            effectiveTransitions[workflowSchemaId]![workflowStatusId] = transitions;
-            effectiveAllowedNext[workflowSchemaId]![workflowStatusId] = allowedNextWithoutAttributes(transitions);
-        }
-        const reviewCode = workflowSource && matchingStatus ? staffApplication.status?.reviewCode : null;
-        const correctionTargetIds = statusWorkflow?.correctionTargets.map(target => target.id) ?? [];
-        const workflowReview = reviewCode === 'status_not_in_workflow'
-            ? { code: reviewCode, canCorrect: correctionTargetIds.length > 0, targetIds: correctionTargetIds }
-            : null;
-        let rollbackResponse: StatusRollbackTargetResponse | null = null;
-        if (statusWorkflow && Number.isInteger(internalId) && internalId > 0) {
-            try {
-                rollbackResponse = await drupalSessionFetch<StatusRollbackTargetResponse>(
-                    event,
-                    `/api/admin/applications/${internalId}/status-rollback-target`
-                );
-            } catch (rollbackError: unknown) {
-                const rollbackStatus = (rollbackError as { statusCode?: number })?.statusCode;
-                if (rollbackStatus !== 403 && rollbackStatus !== 404) {
-                    throw rollbackError;
-                }
-                console.warn(
-                    `[admin] Could not load rollback target for application ${id}:`,
-                    rollbackError instanceof Error ? rollbackError.message : rollbackError
-                );
-            }
-        }
-        // "Rückgängig" is available, or refused because the previous status is
-        // outside the workflow that governs the form; then
-        // both summaries come along, so the page can say which status. Any
-        // other reason is dropped: an unavailable undo without it is null.
-        const rollbackSummaryMatches = rollbackResponse?.currentStatus?.id === workflowStatusId;
-        const rollbackRefused = rollbackSummaryMatches && rollbackResponse?.available === false
-          && rollbackResponse.reason === 'target_not_in_workflow' && Boolean(rollbackResponse.targetStatus?.id);
-        const rollbackTarget = statusWorkflow?.rollbackTarget;
-        const statusRollbackTarget = (rollbackTarget || rollbackRefused)
-            ? {
-                currentStatus: rollbackSummaryMatches ? publicRollbackStatus(rollbackResponse?.currentStatus) : undefined,
-                targetStatus: publicRollbackStatus(rollbackTarget ?? rollbackResponse?.targetStatus),
-                currentStatusRevision: rollbackSummaryMatches && rollbackResponse?.targetStatus?.id === rollbackTarget?.id
-                    ? publicRollbackRevision(rollbackResponse?.currentStatusRevision)
-                    : undefined,
-                ...(!rollbackTarget ? { unavailableReason: 'target_not_in_workflow' as const } : {})
-            }
-            : null;
-        stripDrupalInternalId(applicationResource);
-        Reflect.deleteProperty(applicationResource.attributes || {}, 'drupal_internal__revision_id');
-        for (const item of includedByKey.values()) {
-            stripDrupalInternalId(item);
-        }
-
-        // Only acknowledge once every required part of the page has loaded.
-        // Reading the detail never acknowledges events. Sections use a separate CSRF-protected POST.
-        const events = pendingEvents;
 
         return {
-            data,
-            included: [...includedByKey.values()],
+            data: {
+                id: application.id,
+                type: 'application--application',
+                attributes: {
+                    field_reference_number: application.referenceNumberIsFallback ? null : application.referenceNumber ?? null,
+                    field_origin: application.origin ?? null,
+                    field_schema_version: application.schemaVersion ?? null,
+                    created: application.submittedAt,
+                    changed: application.updatedAt,
+                    field_data: JSON.stringify(application.submittedData ?? {}),
+                    ...staffApplicationJsonApiAttributes(application, { includeCrm: true, includeWorkflowAttributes: true })
+                },
+                relationships: {
+                    field_schema: { data: schemaId ? { id: schemaId, type: schemaType } : null },
+                    field_workflow_status: { data: statusId ? { id: statusId, type: statusType } : null }
+                }
+            },
+            included: formResource ? [formResource, ...included] : included,
             meta: {
-                effectiveAllowedNext,
-                effectiveTransitions,
-                workflowReview,
+                effectiveAllowedNext: schemaId && statusId ? { [schemaId]: { [statusId]: allowedNextWithoutAttributes(transitions) } } : {},
+                effectiveTransitions: schemaId && statusId ? { [schemaId]: { [statusId]: transitions } } : {},
+                workflowReview: reviewCode === 'status_not_in_workflow'
+                    ? { code: reviewCode, canCorrect: correctionTargetIds.length > 0, targetIds: correctionTargetIds }
+                    : null,
                 events,
-                statusRollbackTarget,
-                assignmentRevisionId: Number.isInteger(assignmentRevisionId) && assignmentRevisionId > 0 ? assignmentRevisionId : null,
+                statusRollbackTarget: rollbackStatus
+                    ? {
+                        currentStatus: currentStatus ? rollbackStatusSummary(currentStatus) : undefined,
+                        targetStatus: rollbackStatusSummary(rollbackStatus),
+                        currentStatusRevision: revision
+                            ? {
+                                created: revision.created ?? undefined,
+                                authorName: revision.authorName ?? undefined,
+                                authorSystem: revision.authorSystem
+                            }
+                            : undefined,
+                        ...(rollbackRefused ? { unavailableReason: 'target_not_in_workflow' as const } : {})
+                    }
+                    : null,
+                revisionSequence: application.revisionSequence ?? null,
                 protectedDataRedacted,
-                ...(typeof version === 'string' ? { version } : {}),
-                canEditData: staffApplication.canEditData === true,
+                version,
+                canEditData: application.canEditData === true,
                 canChangeStatus,
-                canDelete: staffApplication.canDelete === true,
+                canDelete: application.canDelete === true,
                 editDataBlockedReason,
-                attachments,
-                ...(proofCompleteness ? { proofCompleteness } : {}),
-                attachmentLoadFailed,
-                consents: normalizeApplicationConsents(staffApplication)
+                ...attachmentMeta,
+                consents: normalizeApplicationConsents(application)
             }
         };
-    } catch (e: unknown) {
-        const upstreamStatus = (e as { statusCode?: number } | null)?.statusCode;
-        const statusCode = upstreamStatus === 403 || upstreamStatus === 404 ? upstreamStatus : 500;
-        const code = statusCode === 403
-            ? 'errors.applications.accessDenied'
-            : statusCode === 404
-                ? 'errors.applications.notFound'
-                : 'errors.applications.loadFailed';
-        throw createSafeError({
-            statusCode,
-            message: code,
-            data: { code }
-        });
+    } catch (error: unknown) {
+        const status = (error as { statusCode?: number } | null)?.statusCode;
+        if (status === 401) throw detailError(401, 'errors.auth.notAuthenticated');
+        if (status === 403) throw detailError(403, 'errors.applications.accessDenied');
+        if (status === 404) throw detailError(404, 'errors.applications.notFound');
+        throw detailError(500, 'errors.applications.loadFailed');
     }
 });

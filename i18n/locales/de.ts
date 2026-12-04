@@ -2496,6 +2496,10 @@ export default {
                 finished: 'Stapel erledigt',
                 allDecided: 'Alle {count} Anträge sind entschieden.',
                 missing: 'Es fehlt: {proofs}.',
+                submittedProofFailure: '{proof} eingereicht, {reason}.',
+                submittedProofUnaccepted: '{proof} eingereicht, nicht anerkannt.',
+                payPeriodOutdated: 'Abrechnungszeitraum veraltet',
+                criterionNotMet: 'Anforderung „{criterion}“ nicht erfüllt',
                 unavailable: 'Diese Funktion ist noch nicht verfügbar.',
                 fallback: 'Die vorhandenen Prüfergebnisse werden angezeigt. Entscheidungen sind noch nicht verfügbar.',
                 looseFiles: '{count} lose Dateien verbleiben am Stapel.',
@@ -6548,6 +6552,7 @@ export default {
             schemaVersion: 'Formularschema-Version zum Antrag',
             schemaChangedAt: 'Formularschema zuletzt geändert am',
             revision: 'Revision',
+            revisionValue: 'Fassung {revision}',
             sourcePath: 'Quellpfad',
             changedAt: 'Zuletzt geändert am',
             generatedAt: 'Archivausdruck erzeugt am'

@@ -148,7 +148,7 @@ export interface AdminApplicationDetailResponse {
         events?: AdminApplicationEvents
         statusRollbackTarget?: AdminApplicationRollbackTarget | null
         version?: string | null
-        assignmentRevisionId?: number | null
+        revisionSequence?: number | null
         protectedDataRedacted?: boolean
         canEditData?: boolean
         canChangeStatus?: boolean

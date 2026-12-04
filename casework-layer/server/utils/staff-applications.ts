@@ -18,18 +18,16 @@ export interface StaffApplicationProjection {
     canEditDataReason?: ApplicationDataEditBlockedReason | null
     canDelete?: boolean
     referenceNumber?: string | null
+    referenceNumberIsFallback?: boolean
+    origin?: string | null
+    schemaVersion?: number | null
+    revisionSequence?: number
     form?: {
         id?: string | null
         title?: string | null
     }
-    status?: {
-        id?: string | null
+    status?: Partial<StaffWorkflowStatusProjection> & {
         code?: string | null
-        label?: string | null
-        color?: string | null
-        icon?: string | null
-        weight?: number | null
-        semanticFlags?: string[] | null
         allowedNextIds?: string[] | null
         /** Present only while the status is outside the form's published workflow. */
         reviewCode?: 'status_not_in_workflow' | null
@@ -47,6 +45,7 @@ export interface StaffApplicationProjection {
     updatedAt?: string | null
     dueDate?: string | null
     submittedData?: Record<string, unknown> | null
+    timeline?: Array<{ id?: string, timestamp: string }>
     profileConsent?: unknown
     bankConsent?: unknown
 }
@@ -58,6 +57,8 @@ export interface StaffApplicationListProjection extends StaffApplicationProjecti
 export interface StaffWorkflowStatusProjection {
     id: string
     machineName?: string | null
+    citizenLabel?: { de: string, en: string }
+    isTerminal?: boolean
     label?: string | null
     color?: string | null
     icon?: string | null
@@ -121,37 +122,41 @@ export function staffApplicationJsonApiAttributes(
     return attributes;
 }
 
-export function stripDrupalInternalId(resource: unknown): void {
-    if (!resource || typeof resource !== 'object' || Array.isArray(resource)) return;
-    const attributes = (resource as { attributes?: unknown }).attributes;
-    if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) return;
-    Reflect.deleteProperty(attributes as Record<string, unknown>, 'drupal_internal__id');
-}
-
 export async function fetchStaffApplicationDetail(
     event: H3Event,
     workspace: StaffWorkspaceScope,
-    applicationId: string,
-    options: { eventsOnly?: boolean } = {}
-): Promise<{ application: StaffApplicationProjection, version?: string, events?: AdminApplicationEvents }> {
+    applicationId: string
+): Promise<{ application: StaffApplicationProjection, version?: string, events?: AdminApplicationEvents, protectedDataRedacted: boolean }> {
     const params = staffWorkspaceParams(workspace);
     const response = await drupalSessionFetch<{
         data?: StaffApplicationProjection
-        meta?: { events?: AdminApplicationEvents, version?: string }
+        meta?: { events?: AdminApplicationEvents, version?: string, protectedDataRedacted?: boolean }
     }>(
         event,
-        options.eventsOnly
-            ? `/api/internal/staff/applications/${applicationId}/events?${params.toString()}`
-            : `/api/v1/staff/applications/${applicationId}?${params.toString()}`
+        `/api/v1/staff/applications/${applicationId}?${params}`,
+        { json: true }
     );
-    if (response.data && response.data.id !== applicationId) {
+    if (response.data?.id !== applicationId) {
         throw createSafeError({ statusCode: 502, message: 'errors.server.drupalRequestFailed' });
     }
     return {
-        application: response.data || { id: applicationId },
+        application: response.data,
         version: response.meta?.version,
-        events: normalizeApplicationEventSnapshot(response.meta?.events)
+        events: normalizeApplicationEventSnapshot(response.meta?.events),
+        protectedDataRedacted: response.meta?.protectedDataRedacted === true
     };
+}
+
+/** Reads event counts and receipts without fetching or revealing the case's answers. */
+export async function fetchStaffApplicationEvents(event: H3Event, workspace: StaffWorkspaceScope, applicationId: string) {
+    const response = await drupalSessionFetch<{
+        data?: { id: string }
+        meta?: { events?: AdminApplicationEvents }
+    }>(event, `/api/internal/staff/applications/${applicationId}/events?${staffWorkspaceParams(workspace)}`);
+    if (response.data?.id !== applicationId) {
+        throw createSafeError({ statusCode: 502, message: 'errors.server.drupalRequestFailed' });
+    }
+    return normalizeApplicationEventSnapshot(response.meta?.events);
 }
 
 export async function fetchStaffApplicationIndex(

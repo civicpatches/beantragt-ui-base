@@ -28,6 +28,7 @@ function orgSearchText(org: PublicOrgNode): string {
     return normalizeSearchValue([
         org.code,
         org.label,
+        org.slug,
         org.type,
         org.pathCodes.join(' '),
         org.pathLabels.join(' ')

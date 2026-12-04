@@ -1,19 +1,33 @@
 import type { H3Event } from 'h3';
-import type { EffectiveApplicationTransition, ApplicationWorkflowJsonApiResource } from './application-workflow-transitions';
-import type { SchemaWorkflowAttribute } from './schema-workflow-definition';
+import type { AdminApplicationTransition } from '~~/app/types/admin';
+import type { WorkflowAttributeDefinition } from '~~/app/types/form';
 import { staffWorkspaceParams, type StaffWorkflowStatusProjection, type StaffWorkspaceScope } from './staff-applications';
 
 interface WorkflowAttributeRule {
     code: string
-    datatype: SchemaWorkflowAttribute['datatype']
+    datatype: WorkflowAttributeDefinition['datatype']
     required: boolean
-    allowedValues?: string[]
+    description: string
+    order: number
+    datatypeDescription?: string
+    defaultValue?: string | number
+    values?: Array<{ key: string, name: string }>
 }
 
 export interface ApplicationWorkflowSource {
     statuses: StaffWorkflowStatusProjection[]
-    allowedTargets: Array<{ status: StaffWorkflowStatusProjection, attributes: WorkflowAttributeRule[] }>
+    allowedTargets: Array<{
+        status: StaffWorkflowStatusProjection
+        targetDescription?: string
+        condition?: string
+        attributes: WorkflowAttributeRule[]
+    }>
     rollbackTarget: StaffWorkflowStatusProjection | null
+    rollbackPreview: {
+        unavailableReason: 'target_not_in_workflow' | null
+        excludedStatus: StaffWorkflowStatusProjection | null
+        currentStatusRevision: { created: number | null, authorName: string | null, authorSystem: boolean } | null
+    } | null
     correctionTargets: StaffWorkflowStatusProjection[]
 }
 
@@ -33,8 +47,10 @@ export async function fetchApplicationWorkflowSource(
           || data.allowedTargets.some(target => typeof target?.status?.id !== 'string' || !Array.isArray(target.attributes)
             || target.attributes.some(rule => typeof rule?.code !== 'string' || typeof rule.required !== 'boolean'
               || !['string', 'number', 'text', 'datetime', 'singlevaluelist', 'multivaluelist', 'imagelist'].includes(rule.datatype)
-              || (rule.allowedValues !== undefined && (!Array.isArray(rule.allowedValues) || rule.allowedValues.some(value => typeof value !== 'string')))))
-            || [...data.statuses, ...data.correctionTargets].some(status => typeof status?.id !== 'string')) {
+              || typeof rule.description !== 'string' || !Number.isInteger(rule.order)
+              || (rule.values !== undefined && (!Array.isArray(rule.values)
+                || rule.values.some(value => typeof value?.key !== 'string' || typeof value.name !== 'string')))))
+              || [...data.statuses, ...data.correctionTargets].some(status => typeof status?.id !== 'string')) {
             throw new Error('Invalid staff application workflow');
         }
         return data;
@@ -47,59 +63,48 @@ export async function fetchApplicationWorkflowSource(
     }
 }
 
-/** Adds statuses that the detail's existing status map has not loaded. */
-export function includeWorkflowStatuses(included: Map<string, unknown>, workflow: ApplicationWorkflowSource): void {
-    const statuses = [...workflow.statuses, ...workflow.allowedTargets.map(target => target.status), ...workflow.correctionTargets];
-    for (const status of statuses) {
-        const key = `workflow_status--workflow_status:${status.id}`;
-        const resource = included.get(key) as ApplicationWorkflowJsonApiResource | undefined;
-        included.set(key, {
-            ...resource,
-            id: status.id,
-            type: 'workflow_status--workflow_status',
-            attributes: {
-                ...resource?.attributes,
-                label: status.label,
-                field_machine_name: status.machineName,
-                field_color: status.color,
-                field_icon: status.icon,
-                field_weight: status.weight,
-                field_semantic_flags: status.semanticFlags
-            }
-        });
-    }
+export function workflowStatusResource(status: StaffWorkflowStatusProjection) {
+    return {
+        id: status.id,
+        type: 'workflow_status--workflow_status',
+        attributes: {
+            label: status.label,
+            field_machine_name: status.machineName,
+            field_citizen_label_de: status.citizenLabel?.de,
+            field_citizen_label_en: status.citizenLabel?.en,
+            field_color: status.color,
+            field_icon: status.icon,
+            field_weight: status.weight,
+            field_semantic_flags: status.semanticFlags
+        }
+    };
 }
 
-/** Uses v1 to decide which inputs to offer, retaining their labels and help text. */
+/** Adapt the workflow's permitted targets and dialog fields to the page's response shape. */
 export function projectWorkflowTransitions(
     workflow: ApplicationWorkflowSource,
     allowedNextIds: string[],
-    from: string,
-    displayTransitions: EffectiveApplicationTransition[]
-): EffectiveApplicationTransition[] {
+    from: string
+): AdminApplicationTransition[] {
     const allowed = new Set(allowedNextIds);
-    return workflow.allowedTargets.filter(({ status }) => allowed.has(status.id)).map(({ status, attributes: rules }) => {
-        const display = displayTransitions.find(transition => transition.targetStatusId === status.id);
-        const attributes = rules.map(({ code, datatype, required, allowedValues }, index) => {
-            const field = display?.attributes.find(attribute => attribute.code === code && attribute.datatype === datatype);
-            return {
-                description: code,
-                order: index,
-                ...field,
-                code,
-                datatype,
-                required,
-                variable: true,
-                ...(allowedValues && {
-                    values: allowedValues.map(key => ({ key, name: field?.values?.find(value => value.key === key)?.name ?? key }))
-                })
-            };
-        }).sort((a, b) => a.order - b.order || a.code.localeCompare(b.code));
+    return workflow.allowedTargets.filter(({ status }) => allowed.has(status.id)).map((target) => {
+        const attributes = target.attributes.map(rule => ({
+            code: rule.code,
+            datatype: rule.datatype,
+            required: rule.required,
+            description: rule.description,
+            order: rule.order,
+            variable: true,
+            datatype_description: rule.datatypeDescription,
+            default_value: rule.defaultValue,
+            values: rule.values
+        }));
         return {
-            ...display,
-            targetStatusId: status.id,
+            targetStatusId: target.status.id,
             from,
-            to: status.machineName ?? '',
+            to: target.status.machineName ?? '',
+            targetDescription: target.targetDescription,
+            condition: target.condition,
             attributes,
             requiresAttributes: attributes.some(attribute => attribute.required)
         };
@@ -107,7 +112,7 @@ export function projectWorkflowTransitions(
 }
 
 /** Targets reachable without transition attributes, as the inline list select needs them. */
-export function allowedNextWithoutAttributes(transitions: EffectiveApplicationTransition[]): string[] {
+export function allowedNextWithoutAttributes(transitions: AdminApplicationTransition[]): string[] {
     return [...new Set(
         transitions
             .filter(transition => transition.attributes.length === 0)
