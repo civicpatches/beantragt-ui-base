@@ -5,10 +5,20 @@
  * Drupal as a temporary private file and linked when the comment is created.
  */
 import { randomBytes } from 'node:crypto';
+import { readBoundedBodyBytes } from '../../../utils/bounded-body';
 import { createSafeError } from '../../../utils/error-handling';
 import { requireSameOriginRequest, setPrivateNoStore } from '../../../utils/request-security';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_MULTIPART_SIZE = MAX_FILE_SIZE + 64_000;
+
+function uploadTooLarge(): never {
+    throw createSafeError({
+        statusCode: 413,
+        message: 'errors.attachments.fileTooLarge',
+        data: { code: 'errors.attachments.fileTooLarge' }
+    });
+}
 
 type MultipartParts = Awaited<ReturnType<typeof readMultipartFormData>>;
 
@@ -85,16 +95,13 @@ export default defineEventHandler(async (event) => {
                 data: { code: 'errors.attachments.invalidRequest' }
             });
         }
-        if (contentLength > MAX_FILE_SIZE + 64_000) {
-            throw createSafeError({
-                statusCode: 413,
-                message: 'errors.attachments.fileTooLarge',
-                data: { code: 'errors.attachments.fileTooLarge' }
-            });
-        }
+        if (contentLength > MAX_MULTIPART_SIZE) uploadTooLarge();
     }
 
-    const parts = await readMultipartFormData(event);
+    const body = await readBoundedBodyBytes(event, MAX_MULTIPART_SIZE, uploadTooLarge);
+    // H3's multipart parser uses rawBody instead of reading the request again.
+    if (body) Object.assign(event.node.req, { rawBody: body });
+    const parts = body ? await readMultipartFormData(event) : undefined;
     const upload = filePart(parts);
     if (!upload?.data) {
         throw createSafeError({
@@ -103,13 +110,7 @@ export default defineEventHandler(async (event) => {
             data: { code: 'errors.attachments.fileMissing' }
         });
     }
-    if (upload.data.length > MAX_FILE_SIZE) {
-        throw createSafeError({
-            statusCode: 413,
-            message: 'errors.attachments.fileTooLarge',
-            data: { code: 'errors.attachments.fileTooLarge' }
-        });
-    }
+    if (upload.data.length > MAX_FILE_SIZE) uploadTooLarge();
 
     const csrfToken = await fetchCsrfToken(cookieHeader, event);
     const apiBase = getDrupalSessionApiBase(event);

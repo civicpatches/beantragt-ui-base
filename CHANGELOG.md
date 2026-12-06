@@ -2,6 +2,12 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.13.1 (2026-12-06)
+
+### Bug Fixes
+
+* **security:** count multipart bodies before parsing in comment uploads and AI compile
+
 ## 0.13.0 (2026-12-05)
 
 Maintenance release without changes to this component.

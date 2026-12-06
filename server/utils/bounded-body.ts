@@ -1,16 +1,20 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import type { H3Event } from 'h3';
 
 /**
  * Reads a request body with a hard byte bound, including chunked requests
- * without Content-Length. `tooLarge` must throw the caller's 413 error; it is
- * delivered first, then the rest of the connection is discarded.
+ * without Content-Length. `tooLarge` receives the bytes read and must throw
+ * the caller's 413 error. Node connections are closed after the response.
  */
-export async function readBoundedBody(event: H3Event, maxBytes: number, tooLarge: () => never): Promise<string | undefined> {
+export async function readBoundedBody(event: H3Event, maxBytes: number, tooLarge: (size: number) => never): Promise<string | undefined> {
     return (await readBoundedBodyBytes(event, maxBytes, tooLarge))?.toString('utf8');
 }
 
-export function readBoundedBodyBytes(event: H3Event, maxBytes: number, tooLarge: () => never): Promise<Buffer | undefined> {
-    const request = event.node.req;
+export function readBoundedBodyBytes(event: H3Event, maxBytes: number, tooLarge: (size: number) => never): Promise<Buffer | undefined> {
+    const webBody = event.web?.request?.body;
+    if (webBody === null) return Promise.resolve(undefined);
+    const request = webBody ? Readable.fromWeb(webBody as NodeReadableStream<Uint8Array>) : event.node.req;
     return new Promise((resolve, reject) => {
         const chunks: Buffer[] = [];
         let size = 0;
@@ -34,11 +38,15 @@ export function readBoundedBodyBytes(event: H3Event, maxBytes: number, tooLarge:
             size += bytes.length;
             if (size > maxBytes) {
                 cleanup();
-                request.pause();
-                event.node.res.setHeader('Connection', 'close');
-                event.node.res.once('finish', () => request.destroy());
+                if (webBody) {
+                    request.destroy();
+                } else {
+                    request.pause();
+                    event.node.res.setHeader('Connection', 'close');
+                    event.node.res.once('finish', () => request.destroy());
+                }
                 try {
-                    tooLarge();
+                    tooLarge(size);
                 } catch (error) {
                     reject(error);
                 }

@@ -46,7 +46,7 @@ import {
 import type { NachreichungCard, NachreichungCover, NachreichungEntry, NachreichungEntryResult, NachreichungRequest } from '~~/casework-layer/app/types/nachreichung';
 import { applyAdminJurisdictionFilter } from '~~/casework-layer/server/utils/admin-workspace';
 import { attachmentDisposition, downloadFilename, headerValue, requireWorkspaceSelector, WORKSPACE_KEYS } from './admin-docgen';
-import { readBoundedBody } from './bounded-body';
+import { readBoundedBody } from '~~/server/utils/bounded-body';
 import { isUuid } from './docgen-contract';
 import { preserveIntegrationNoStore } from './integration-no-store';
 

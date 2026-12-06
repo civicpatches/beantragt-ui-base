@@ -1,4 +1,4 @@
-import { readBoundedBodyBytes } from '../../../../../utils/bounded-body';
+import { readBoundedBodyBytes } from '~~/server/utils/bounded-body';
 import { messageError, requireStaffMessageContext, requestStaffMessageApi } from '../../../../../utils/staff-application-messages';
 
 export default defineEventHandler(async (event) => {

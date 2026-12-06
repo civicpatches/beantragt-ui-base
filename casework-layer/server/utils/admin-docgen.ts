@@ -18,7 +18,7 @@ import type { H3Event } from 'h3';
 import { requireSameOriginRequest, setPrivateNoStore } from '~~/server/utils/request-security';
 import { docgenCode, isDocgenErrorCode } from '~~/app/utils/docgen-codes';
 import { applyAdminJurisdictionFilter, fetchVisibleAdminWorkspaces, resolveRequiredAdminWorkspace, type AdminWorkspace } from '~~/casework-layer/server/utils/admin-workspace';
-import { readBoundedBody } from './bounded-body';
+import { readBoundedBody } from '~~/server/utils/bounded-body';
 import { preserveIntegrationNoStore } from './integration-no-store';
 import {
     allowKeys, docgenError, DOCGEN_MAX_JSON_BODY, DOCGEN_MAX_RELEASE_DOCUMENTS, DOCGEN_MAX_UPLOAD_BODY, DOCGEN_ROUTES,
