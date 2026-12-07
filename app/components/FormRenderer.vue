@@ -7,10 +7,15 @@ import {
     getFieldInputMode,
     getLocalizedFormFieldChoiceItems,
     getLocalizedFormFieldLabel,
+    getLocalizedFormFieldLabelLang,
     getLocalizedFormFieldPlaceholder,
     getLocalizedFormSchemaTitle,
+    getLocalizedFormSchemaTitleLang,
     getLocalizedFormSectionDescription,
-    getLocalizedFormSectionTitle
+    getLocalizedFormSectionDescriptionLang,
+    getLocalizedFormSectionTitle,
+    getLocalizedFormSectionTitleLang,
+    type LocalizedFormChoiceItem
 } from '~/utils/form-schema';
 import { formatStructuredAddress, normalizeFormAddressValue } from '~/utils/form-address';
 import { formatFileSize as formatFileSizeIn } from '~/utils/file-size';
@@ -265,8 +270,21 @@ function getSchemaTitle(): string {
     return getLocalizedFormSchemaTitle(props.schema, activeLocale.value);
 }
 
+function getSchemaTitleLang(): string | undefined {
+    return getLocalizedFormSchemaTitleLang(props.schema, activeLocale.value);
+}
+
 function getSectionTitle(section: FormSchema['sections'][number]): string {
     return getLocalizedFormSectionTitle(section, activeLocale.value);
+}
+
+function getSectionTitleLang(section: FormSchema['sections'][number]): string | undefined {
+    return getLocalizedFormSectionTitleLang(section, activeLocale.value);
+}
+
+function getFieldLabelLang(field: FormField): string | undefined {
+    if (isUntitledDraftField(field)) return undefined;
+    return getLocalizedFormFieldLabelLang(field, activeLocale.value);
 }
 
 /*
@@ -367,6 +385,10 @@ function getFieldAnchorId(field: FormField): string | undefined {
 
 function getSectionDescription(section: FormSchema['sections'][number]): string | undefined {
     return getLocalizedFormSectionDescription(section, activeLocale.value);
+}
+
+function getSectionDescriptionLang(section: FormSchema['sections'][number]): string | undefined {
+    return getLocalizedFormSectionDescriptionLang(section, activeLocale.value);
 }
 
 /**
@@ -1128,8 +1150,33 @@ function uploadErrorMessage(error: unknown, fallback = 'form.fileUploadFailed'):
         : t(fallback);
 }
 
-function getChoiceItems(field: FormField): Array<{ label: string, value: string }> {
+function getChoiceItems(field: FormField): LocalizedFormChoiceItem[] {
     return getLocalizedFormFieldChoiceItems(field, activeLocale.value);
+}
+
+function getSelectedFallbackChoice(field: FormField): LocalizedFormChoiceItem | undefined {
+    const value = stringField(field.id).value;
+    if (!value) return undefined;
+    const item = getChoiceItems(field).find(candidate => candidate.value === value);
+    return item?.lang ? item : undefined;
+}
+
+function hasFallbackChoiceOption(field: FormField): boolean {
+    return getChoiceItems(field).some(item => Boolean(item.lang));
+}
+
+function choiceItemLabel(item: unknown): string {
+    if (item && typeof item === 'object' && 'label' in item && typeof (item as { label?: unknown }).label === 'string') {
+        return (item as { label: string }).label;
+    }
+    return typeof item === 'string' ? item : '';
+}
+
+function choiceItemLang(item: unknown): string | undefined {
+    if (item && typeof item === 'object' && 'lang' in item && typeof (item as { lang?: unknown }).lang === 'string') {
+        return (item as { lang: string }).lang;
+    }
+    return undefined;
 }
 
 function getSingleLineInputType(field: FormField): 'text' | 'email' | 'tel' {
@@ -1969,7 +2016,10 @@ watch(() => props.schema, (newSchema) => {
       v-if="!embedded && !hideTitle"
       class="mb-6"
     >
-      <h2 class="text-2xl font-semibold tracking-normal text-(--ui-text-highlighted)">
+      <h2
+        class="text-2xl font-semibold tracking-normal text-(--ui-text-highlighted)"
+        :lang="getSchemaTitleLang()"
+      >
         {{ getSchemaTitle() }}
       </h2>
     </header>
@@ -2000,13 +2050,17 @@ watch(() => props.schema, (newSchema) => {
         v-on="sectionDropListeners(section)"
       >
         <!-- The hidden legend names the fieldset. The visible title sits inside the frame. -->
-        <legend class="sr-only">
+        <legend
+          class="sr-only"
+          :lang="getSectionTitleLang(section)"
+        >
           {{ getSectionTitle(section) }}
         </legend>
 
         <h2
           v-if="!flatSections && !bareSections && !(structureActive && $slots['draft-section-actions'])"
           class="mb-4 break-words text-base font-semibold text-highlighted"
+          :lang="getSectionTitleLang(section)"
         >
           {{ getSectionTitle(section) }}
         </h2>
@@ -2015,12 +2069,14 @@ watch(() => props.schema, (newSchema) => {
         <h3
           v-if="flatSections && isStaff"
           class="mb-3 text-sm font-semibold text-highlighted"
+          :lang="getSectionTitleLang(section)"
         >
           {{ getSectionTitle(section) }}
         </h3>
         <h2
           v-else-if="flatSections"
           class="mb-2 text-lg font-semibold text-highlighted"
+          :lang="getSectionTitleLang(section)"
         >
           {{ getSectionTitle(section) }}
         </h2>
@@ -2047,6 +2103,7 @@ watch(() => props.schema, (newSchema) => {
         <p
           v-if="getSectionDescription(section)"
           class="mb-5 mt-1 max-w-2xl text-sm leading-6 text-muted"
+          :lang="getSectionDescriptionLang(section)"
         >
           {{ getSectionDescription(section) }}
         </p>
@@ -2193,6 +2250,12 @@ watch(() => props.schema, (newSchema) => {
                 :label="getFieldLabel(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <div
                   class="flex min-h-9 w-full items-center gap-2 rounded-md border border-dashed border-default bg-elevated/40 px-3 py-2"
                   :aria-label="getFieldLabel(field)"
@@ -2227,6 +2290,12 @@ watch(() => props.schema, (newSchema) => {
                 :error="fieldErrors[field.id]"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <FormAddressInput
                   :model-value="addressField(field.id).value"
                   :autocomplete="field.widget?.autocomplete !== false"
@@ -2253,6 +2322,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <UInput
                   :model-value="stringField(field.id).value"
                   :type="getSingleLineInputType(field)"
@@ -2277,6 +2352,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <UTextarea
                   :model-value="stringField(field.id).value"
                   :placeholder="getFieldPlaceholder(field)"
@@ -2301,6 +2382,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <USelect
                   :model-value="stringField(field.id).value"
                   :items="getChoiceItems(field)"
@@ -2310,7 +2397,20 @@ watch(() => props.schema, (newSchema) => {
                   :required="field.required && !previewReadOnly"
                   :tabindex="draftMode ? -1 : undefined"
                   @update:model-value="stringField(field.id).value = $event as string"
-                />
+                >
+                  <template
+                    v-if="getSelectedFallbackChoice(field)"
+                    #default
+                  >
+                    <span :lang="getSelectedFallbackChoice(field)!.lang">{{ getSelectedFallbackChoice(field)!.label }}</span>
+                  </template>
+                  <template
+                    v-if="hasFallbackChoiceOption(field)"
+                    #item-label="{ item }"
+                  >
+                    <span :lang="choiceItemLang(item)">{{ choiceItemLabel(item) }}</span>
+                  </template>
+                </USelect>
               </UFormField>
 
               <!-- Radio group -->
@@ -2333,7 +2433,17 @@ watch(() => props.schema, (newSchema) => {
                   :tabindex="draftMode ? -1 : undefined"
                   :ui="CHOICE_GROUP_UI"
                   @update:model-value="stringField(field.id).value = $event as string"
-                />
+                >
+                  <template
+                    v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                    #legend
+                  >
+                    <span :lang="getFieldLabelLang(field)">{{ getFieldLabel(field) }}</span>
+                  </template>
+                  <template #label="{ item }">
+                    <span :lang="choiceItemLang(item)">{{ choiceItemLabel(item) }}</span>
+                  </template>
+                </URadioGroup>
               </UFormField>
 
               <!-- Checkbox with options (multi-select) -->
@@ -2355,7 +2465,17 @@ watch(() => props.schema, (newSchema) => {
                   :tabindex="draftMode ? -1 : undefined"
                   :ui="CHOICE_GROUP_UI"
                   @update:model-value="arrayField(field.id).value = $event as string[]"
-                />
+                >
+                  <template
+                    v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                    #legend
+                  >
+                    <span :lang="getFieldLabelLang(field)">{{ getFieldLabel(field) }}</span>
+                  </template>
+                  <template #label="{ item }">
+                    <span :lang="choiceItemLang(item)">{{ choiceItemLabel(item) }}</span>
+                  </template>
+                </UCheckboxGroup>
               </UFormField>
 
               <!-- Simple checkbox (boolean) -->
@@ -2370,6 +2490,7 @@ watch(() => props.schema, (newSchema) => {
                   :model-value="booleanField(field.id).value"
                   :label="getFieldLabel(field)"
                   :aria-label="getFieldLabel(field)"
+                  :lang="getFieldLabelLang(field)"
                   :name="field.id"
                   :required="field.required"
                   :aria-required="getAriaRequired(field)"
@@ -2378,7 +2499,14 @@ watch(() => props.schema, (newSchema) => {
                   :tabindex="draftMode ? -1 : undefined"
                   :ui="isStaff ? undefined : { root: 'border-default bg-elevated/60' }"
                   @update:model-value="booleanField(field.id).value = $event === true"
-                />
+                >
+                  <template
+                    v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                    #label="{ label }"
+                  >
+                    <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                  </template>
+                </UCheckbox>
               </UFormField>
 
               <!-- Date -->
@@ -2391,6 +2519,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <UInput
                   :model-value="stringField(field.id).value"
                   type="date"
@@ -2429,6 +2563,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <!-- No file input here, so the label points at nothing (no `for`). -->
                 <FormFieldLabelTarget />
                 <ul
@@ -2482,6 +2622,12 @@ watch(() => props.schema, (newSchema) => {
                 :help="getFieldHelp(field)"
                 :ui="FORM_FIELD_UI"
               >
+                <template
+                  v-if="getFieldLabelLang(field) && getFieldLabel(field)"
+                  #label="{ label }"
+                >
+                  <span :lang="getFieldLabelLang(field)">{{ label }}</span>
+                </template>
                 <!-- Where no file input is rendered (the editor, a read-only view) the label loses its `for`
                      instead of naming an id no element carries; with the input, the target beside it. -->
                 <FormFieldLabelTarget v-if="!canManageAttachments()" />

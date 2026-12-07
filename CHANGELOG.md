@@ -2,6 +2,18 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.13.3 (2026-12-07)
+
+### Features
+
+* **a11y:** mark fallback form content language while keeping UI controls in active locale (#128)
+* **seo:** serve robots.txt, return 404 for unknown files and add start page meta (#269)
+
+### Bug Fixes
+
+* **a11y:** keep native USelect placeholder/value slots, tighten document lang scope and expand tests (#128)
+* **seo:** support HEAD on robots.txt, add static HTML meta description and clean up tests (#269)
+
 ## 0.13.2 (2026-12-06)
 
 Maintenance release without changes to this component.

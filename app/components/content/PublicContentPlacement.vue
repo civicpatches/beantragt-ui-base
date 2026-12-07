@@ -3,6 +3,7 @@ interface PublicContentSectionItem {
     id: string
     attributes: {
         title: string
+        langcode?: string
         body?: {
             processed?: string
         }
@@ -13,6 +14,7 @@ interface PublicDocumentItem {
     id: string
     attributes: {
         title: string
+        langcode?: string
         description?: {
             processed?: string
         }
@@ -49,7 +51,14 @@ const props = withDefaults(defineProps<{
     iconClass: 'text-(--ui-primary)'
 });
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const activeLocale = computed(() => String(locale?.value || 'de').trim().toLowerCase().split('-')[0] || 'de');
+
+function contentLang(langcode?: string): string | undefined {
+    const normalized = typeof langcode === 'string' ? langcode.trim().toLowerCase().split('-')[0] : '';
+    if (!normalized || normalized === activeLocale.value) return undefined;
+    return normalized;
+}
 
 const visibleDocuments = computed(() =>
     props.documents.filter(document => Boolean(documentFileUrl(document)))
@@ -135,6 +144,7 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
         v-for="section in visibleSections"
         :key="section.id"
         class="space-y-1"
+        :lang="contentLang(section.attributes.langcode)"
       >
         <h3 class="text-sm font-semibold text-(--ui-text-highlighted)">
           {{ section.attributes.title }}
@@ -160,12 +170,16 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
             ]"
         >
           <div class="min-w-0">
-            <p class="font-medium text-(--ui-text-highlighted)">
+            <p
+              class="font-medium text-(--ui-text-highlighted)"
+              :lang="contentLang(document.attributes.langcode)"
+            >
               {{ document.attributes.title }}
             </p>
             <div
               v-if="document.attributes.description?.processed && !inlineDocuments"
               class="prose prose-neutral dark:prose-invert mt-1 max-w-prose text-sm text-(--ui-text-muted)"
+              :lang="contentLang(document.attributes.langcode)"
               v-html="document.attributes.description.processed"
             />
             <p

@@ -11,6 +11,8 @@ export default {
         channel_unavailable: 'This delivery channel is unavailable.',
         file_unavailable: 'The file is no longer available. Please review the case.',
         classify_rejected: 'The pre-check could not start because of a configuration error. Please contact your administrator.',
+        internal_call_refused: 'The internal pre-check service refused the request or could not be reached. Please check the internal host, service password and intelligence key.',
+        provider_rejected: 'The AI provider refused the pre-check. Please check the provider key, model and quota.',
         rules_version_mismatch: 'The pre-check does not match the base rules version. Please contact the administration.',
         upload_interrupted: 'Upload interrupted. Please check the batch list and try again.',
         storage_unavailable: 'Storage is currently unavailable. Please try again later.',
@@ -1919,6 +1921,7 @@ export default {
 
     home: {
         title: 'Choose jurisdiction',
+        metaDescription: 'Choose your city or county and submit applications online in the digital citizens portal.',
         subtitle: 'Choose city or county to see only the matching public forms.',
         loadError: 'Jurisdictions could not be loaded.',
         noJurisdictions: 'No public jurisdictions are currently available.',
@@ -2976,6 +2979,13 @@ export default {
                 empty_or_truncated: 'The file is empty or incomplete. Please check the original.',
                 malware_detected: 'The file scan detected malware. The file will not be processed.',
                 classify_rejected: 'The pre-check could not start because of a configuration error. Please contact your administrator.',
+                internal_call_refused: 'The internal pre-check service refused the request or could not be reached. Please check the internal host, service password and intelligence key.',
+                provider_rejected: 'The AI provider refused the pre-check. Please check the provider key, model and quota.',
+                input_invalid: 'The pre-check request was rejected as invalid. Please contact your administrator.',
+                guard_unavailable: 'Document protection was unavailable. Please review the document manually.',
+                guard_blocked: 'Document protection blocked the file. Please review the document manually.',
+                page_rendering_unavailable: 'PDF pages could not be prepared as images. Please review the document manually.',
+                redaction_not_possible: 'The document could not be redacted. Please review the document manually.',
                 rules_version_mismatch: 'Not checked, the base rules version does not match. Please review.',
                 batch_uploaded: 'Batch uploaded',
                 batch_unpacked: 'Batch unpacked',
@@ -5112,35 +5122,8 @@ export default {
             statusBoilerplate: 'Insert text template',
             statusBoilerplatePlaceholder: 'Select text template',
             statusBoilerplatesLoadError: 'Text templates could not be loaded.',
-            deliveryOutbox: 'Deliveries',
-            deliveryOutboxHint: 'This section shows technical attempts from the local delivery outbox. The mock test creates a local receipt only and does not contact a FITKO server.',
-            deliveryMockDispatch: 'Test local mock',
-            deliveryMockDispatched: 'Mock delivery dispatched.',
             deliveryDispatchError: 'Delivery could not be started.',
-            deliveryCopyFailed: 'Value could not be copied.',
-            deliveriesLoadFailedTitle: 'Deliveries not loaded',
-            deliveriesLoadFailed: 'Delivery attempts could not be fetched.',
-            deliveriesEmpty: 'This application has no delivery attempts yet.',
-            deliveryTarget: 'Target',
-            deliveryAttempts: 'Attempts',
-            deliveryProcessedAt: 'Processed',
-            deliveryUpdatedAt: 'Updated',
-            deliveryCreatedAt: 'Created',
-            deliveryReceiptLabel: 'Receipt',
-            deliveryExternalId: 'External ID',
-            deliveryCopyReceipt: 'Copy receipt',
-            deliveryCopyExternalId: 'Copy external ID',
-            deliveryReceipt: 'Receipt: {receipt}',
-            deliveryStatus: {
-                queued: 'Queued',
-                processing: 'Processing',
-                accepted: 'Accepted',
-                failed: 'Failed'
-            },
-            deliveryAdapter: {
-                mock: 'Local mock',
-                fit_connect: 'FIT-Connect'
-            }
+            deliveryCopyFailed: 'Value could not be copied.'
         },
         workflowTransitions: {
             addNext: 'Add status',
@@ -6300,6 +6283,8 @@ export default {
     start: {
         title: 'What would you like to apply for?',
         titleWithJurisdiction: '{jurisdiction}: What would you like to apply for?',
+        metaDescription: 'Submit applications online in the digital citizens portal.',
+        metaDescriptionWithJurisdiction: '{jurisdiction}: Submit applications online in the digital citizens portal.',
         catalogSubtitle: 'Search by keyword or choose a form from the list.',
         noFormsAvailable: 'No forms are currently available.',
         catalogSearchPlaceholder: 'Search forms by title or description',

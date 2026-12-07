@@ -9,15 +9,24 @@ import {
     type PublicJurisdictionConfig
 } from '~/utils/public-jurisdiction-config';
 import { svgLogoColorModes } from '~/utils/svg-logo-color-modes';
+import { isRobotsNoindex, robotsMetaContent } from '#shared/robots';
 
 definePageMeta({
     layout: false
 });
 
 const { t, locale } = useI18n();
+const runtimeConfig = useRuntimeConfig();
+const robotsMeta = computed(() =>
+    robotsMetaContent(isRobotsNoindex(runtimeConfig.public?.robotsNoindex))
+);
 
 useHead({
-    title: computed(() => `${t('home.title')} - beantragt.ai`)
+    title: computed(() => `${t('home.title')} - beantragt.ai`),
+    meta: computed(() => [
+        { name: 'description', content: t('home.metaDescription') },
+        { name: 'robots', content: robotsMeta.value }
+    ])
 });
 
 interface DiscoverableForm {

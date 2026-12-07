@@ -11,6 +11,8 @@ export default {
         channel_unavailable: 'Dieser Versandweg ist nicht verfügbar.',
         file_unavailable: 'Die Datei ist nicht mehr verfügbar. Bitte prüfen Sie den Vorgang.',
         classify_rejected: 'Die Vorprüfung konnte wegen eines Konfigurationsfehlers nicht gestartet werden. Bitte wenden Sie sich an die Administration.',
+        internal_call_refused: 'Der interne Dienst für die Vorprüfung hat die Anfrage abgewiesen oder war nicht erreichbar. Bitte prüfen Sie internen Host, Dienstpasswort und Serviceschlüssel.',
+        provider_rejected: 'Der KI-Anbieter hat die Vorprüfung abgewiesen. Bitte prüfen Sie Anbieter-Schlüssel, Modell und Kontingent.',
         rules_version_mismatch: 'Die Vorprüfung passt nicht zur Version der Grundregeln. Bitte wenden Sie sich an die Administration.',
         upload_interrupted: 'Upload unterbrochen. Bitte prüfen Sie die Stapelliste und versuchen Sie es erneut.',
         storage_unavailable: 'Die Ablage ist derzeit nicht verfügbar. Bitte versuchen Sie es später erneut.',
@@ -1919,6 +1921,7 @@ export default {
 
     home: {
         title: 'Zuständigkeit auswählen',
+        metaDescription: 'Wählen Sie Ihre Stadt oder Ihren Kreis und stellen Sie Anträge online im digitalen Bürgerbüro.',
         subtitle: 'Wählen Sie Stadt oder Kreis, damit nur die passenden öffentlichen Formulare angezeigt werden.',
         loadError: 'Zuständigkeiten konnten nicht geladen werden.',
         noJurisdictions: 'Derzeit sind keine öffentlichen Zuständigkeiten verfügbar.',
@@ -2976,6 +2979,13 @@ export default {
                 empty_or_truncated: 'Die Datei ist leer oder unvollständig. Bitte prüfen Sie das Original.',
                 malware_detected: 'Die Dateiprüfung hat Schadsoftware erkannt. Die Datei wird nicht verarbeitet.',
                 classify_rejected: 'Die Vorprüfung konnte wegen eines Konfigurationsfehlers nicht gestartet werden. Bitte wenden Sie sich an die Administration.',
+                internal_call_refused: 'Der interne Dienst für die Vorprüfung hat die Anfrage abgewiesen oder war nicht erreichbar. Bitte prüfen Sie internen Host, Dienstpasswort und Serviceschlüssel.',
+                provider_rejected: 'Der KI-Anbieter hat die Vorprüfung abgewiesen. Bitte prüfen Sie Anbieter-Schlüssel, Modell und Kontingent.',
+                input_invalid: 'Die Anfrage zur Vorprüfung wurde als ungültig abgewiesen. Bitte wenden Sie sich an die Administration.',
+                guard_unavailable: 'Der Dokumentenschutz war nicht erreichbar. Bitte prüfen Sie das Dokument manuell.',
+                guard_blocked: 'Der Dokumentenschutz hat die Datei gesperrt. Bitte prüfen Sie das Dokument manuell.',
+                page_rendering_unavailable: 'Die PDF-Seiten konnten nicht als Bilder aufbereitet werden. Bitte prüfen Sie das Dokument manuell.',
+                redaction_not_possible: 'Das Dokument konnte nicht geschwärzt werden. Bitte prüfen Sie das Dokument manuell.',
                 rules_version_mismatch: 'Nicht geprüft, die Version der Grundregeln passt nicht. Bitte ansehen.',
                 batch_uploaded: 'Stapel hochgeladen',
                 batch_unpacked: 'Stapel entpackt',
@@ -5112,35 +5122,8 @@ export default {
             statusBoilerplate: 'Textbaustein einfügen',
             statusBoilerplatePlaceholder: 'Textbaustein auswählen',
             statusBoilerplatesLoadError: 'Textbausteine konnten nicht geladen werden.',
-            deliveryOutbox: 'Zustellungen',
-            deliveryOutboxHint: 'Dieser Bereich zeigt technische Zustellversuche der lokalen Outbox. Der Mock-Test erzeugt nur einen lokalen Nachweis und kontaktiert keinen FITKO-Server.',
-            deliveryMockDispatch: 'Lokalen Mock testen',
-            deliveryMockDispatched: 'Mock-Zustellung ausgeführt.',
             deliveryDispatchError: 'Zustellung konnte nicht gestartet werden.',
-            deliveryCopyFailed: 'Wert konnte nicht kopiert werden.',
-            deliveriesLoadFailedTitle: 'Zustellungen nicht geladen',
-            deliveriesLoadFailed: 'Die Zustellversuche konnten nicht abgerufen werden.',
-            deliveriesEmpty: 'Für diesen Antrag gibt es noch keine Zustellversuche.',
-            deliveryTarget: 'Ziel',
-            deliveryAttempts: 'Versuche',
-            deliveryProcessedAt: 'Verarbeitet',
-            deliveryUpdatedAt: 'Aktualisiert',
-            deliveryCreatedAt: 'Erstellt',
-            deliveryReceiptLabel: 'Nachweis',
-            deliveryExternalId: 'Externe ID',
-            deliveryCopyReceipt: 'Nachweis kopieren',
-            deliveryCopyExternalId: 'Externe ID kopieren',
-            deliveryReceipt: 'Nachweis: {receipt}',
-            deliveryStatus: {
-                queued: 'Wartend',
-                processing: 'In Zustellung',
-                accepted: 'Angenommen',
-                failed: 'Fehlgeschlagen'
-            },
-            deliveryAdapter: {
-                mock: 'Lokaler Mock',
-                fit_connect: 'FIT-Connect'
-            }
+            deliveryCopyFailed: 'Wert konnte nicht kopiert werden.'
         },
         workflowTransitions: {
             addNext: 'Status hinzufügen',
@@ -6300,6 +6283,8 @@ export default {
     start: {
         title: 'Was möchten Sie beantragen?',
         titleWithJurisdiction: '{jurisdiction}: Was möchten Sie beantragen?',
+        metaDescription: 'Anträge online stellen im digitalen Bürgerbüro.',
+        metaDescriptionWithJurisdiction: '{jurisdiction}: Anträge online stellen im digitalen Bürgerbüro.',
         catalogSubtitle: 'Suchen Sie nach einem Stichwort oder wählen Sie ein Formular aus der Liste.',
         noFormsAvailable: 'Derzeit sind keine Formulare verfügbar.',
         catalogSearchPlaceholder: 'Formulare nach Titel oder Beschreibung durchsuchen',

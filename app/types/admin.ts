@@ -179,48 +179,6 @@ export type AdminApplicationProofCompleteness = { available: false } | {
     unassignedAttachmentIds: string[]
 };
 
-export interface AdminApplicationDeliveryLog {
-    id: number
-    uuid: string
-    applicationId: number
-    applicationUuid: string
-    adapter: string
-    target: string
-    status: string
-    attempts: number
-    externalId: string
-    receipt: string
-    lastError: string
-    created: number
-    changed: number
-    processed?: number | null
-}
-
-export interface AdminApplicationDeliveriesResponse {
-    data: AdminApplicationDeliveryLog[]
-    meta?: {
-        resource?: string
-        applicationUuid?: string
-    }
-}
-
-export interface AdminApplicationDeliveryDispatchResponse {
-    data: {
-        logId: number
-        result: {
-            status: string
-            externalId?: string
-            receipt?: string
-            errorCode?: string
-            errorMessage?: string
-        }
-    }
-    meta?: {
-        resource?: string
-        applicationUuid?: string
-    }
-}
-
 export interface AdminApplicationAssignee {
     type?: 'user' | 'team'
     id: string

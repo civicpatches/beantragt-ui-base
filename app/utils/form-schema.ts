@@ -2235,8 +2235,37 @@ export function localizedFormSchemaString(i18n: unknown, key: string, locale: st
         : fallback || '';
 }
 
+const DEFAULT_FORM_CONTENT_LOCALE = 'de';
+
+function baseFormContentLocale(locale: string | null | undefined): string {
+    return String(locale || DEFAULT_FORM_CONTENT_LOCALE).trim().toLowerCase().split('-')[0] || DEFAULT_FORM_CONTENT_LOCALE;
+}
+
+/**
+ * Returns the BCP 47 `lang` attribute value for a form-schema string when the
+ * displayed text falls back to the schema's base language inside a differently
+ * localized UI. Returns `undefined` when the string is in the active UI locale
+ * so elements inherit `<html lang>`.
+ */
+export function getLocalizedFormSchemaLang(
+    i18n: unknown,
+    key: string,
+    locale: string,
+    baseLocale: string = DEFAULT_FORM_CONTENT_LOCALE
+): string | undefined {
+    const active = baseFormContentLocale(locale);
+    const fallback = baseFormContentLocale(baseLocale);
+    if (active === fallback) return undefined;
+    const translated = localizedFormSchemaValue(i18n, key, locale);
+    return typeof translated === 'string' && translated.trim() ? undefined : fallback;
+}
+
 export function getLocalizedFormSchemaTitle(schema: Pick<FormSchema, 'title' | 'i18n'>, locale: string): string {
     return localizedFormSchemaString(schema.i18n, 'title', locale, schema.title);
+}
+
+export function getLocalizedFormSchemaTitleLang(schema: Pick<FormSchema, 'i18n'>, locale: string): string | undefined {
+    return getLocalizedFormSchemaLang(schema.i18n, 'title', locale);
 }
 
 export function getLocalizedFormSchemaDescription(schema: Pick<FormSchema, 'description' | 'i18n'>, locale: string): string | undefined {
@@ -2244,8 +2273,16 @@ export function getLocalizedFormSchemaDescription(schema: Pick<FormSchema, 'desc
     return description.trim() || undefined;
 }
 
+export function getLocalizedFormSchemaDescriptionLang(schema: Pick<FormSchema, 'i18n'>, locale: string): string | undefined {
+    return getLocalizedFormSchemaLang(schema.i18n, 'description', locale);
+}
+
 export function getLocalizedFormSectionTitle(section: FormSchema['sections'][number], locale: string): string {
     return localizedFormSchemaString(section.i18n, 'title', locale, section.title);
+}
+
+export function getLocalizedFormSectionTitleLang(section: FormSchema['sections'][number], locale: string): string | undefined {
+    return getLocalizedFormSchemaLang(section.i18n, 'title', locale);
 }
 
 export function getLocalizedFormSectionDescription(section: FormSchema['sections'][number], locale: string): string | undefined {
@@ -2253,8 +2290,16 @@ export function getLocalizedFormSectionDescription(section: FormSchema['sections
     return description.trim() || undefined;
 }
 
+export function getLocalizedFormSectionDescriptionLang(section: FormSchema['sections'][number], locale: string): string | undefined {
+    return getLocalizedFormSchemaLang(section.i18n, 'description', locale);
+}
+
 export function getLocalizedFormFieldLabel(field: FormField, locale: string, fallback?: string): string {
     return localizedFormSchemaString(field.i18n, 'label', locale, fallback ?? field.label);
+}
+
+export function getLocalizedFormFieldLabelLang(field: FormField, locale: string): string | undefined {
+    return getLocalizedFormSchemaLang(field.i18n, 'label', locale);
 }
 
 export function getLocalizedFormFieldPlaceholder(field: FormField, locale: string): string | undefined {
@@ -2274,11 +2319,43 @@ export function getLocalizedFormFieldOptionLabel(field: FormField, option: strin
     return option;
 }
 
-export function getLocalizedFormFieldChoiceItems(field: FormField, locale: string): Array<{ label: string, value: string }> {
-    return (field.options || []).map((option, index) => ({
-        label: getLocalizedFormFieldOptionLabel(field, option, index, locale),
-        value: option
-    }));
+export function getLocalizedFormFieldOptionLang(
+    field: FormField,
+    option: string,
+    index: number,
+    locale: string,
+    baseLocale: string = DEFAULT_FORM_CONTENT_LOCALE
+): string | undefined {
+    const active = baseFormContentLocale(locale);
+    const fallback = baseFormContentLocale(baseLocale);
+    if (active === fallback) return undefined;
+    const options = localizedFormSchemaValue(field.i18n, 'options', locale);
+    if (Array.isArray(options)) {
+        const value = options[index];
+        return typeof value === 'string' && value.trim() ? undefined : fallback;
+    }
+    if (options && typeof options === 'object') {
+        const value = (options as Record<string, unknown>)[option];
+        return typeof value === 'string' && value.trim() ? undefined : fallback;
+    }
+    return fallback;
+}
+
+export interface LocalizedFormChoiceItem {
+    label: string
+    value: string
+    lang?: string
+}
+
+export function getLocalizedFormFieldChoiceItems(field: FormField, locale: string): LocalizedFormChoiceItem[] {
+    return (field.options || []).map((option, index) => {
+        const lang = getLocalizedFormFieldOptionLang(field, option, index, locale);
+        return {
+            label: getLocalizedFormFieldOptionLabel(field, option, index, locale),
+            value: option,
+            ...(lang ? { lang } : {})
+        };
+    });
 }
 
 export function getFieldInputMode(field: FormField): string | undefined {

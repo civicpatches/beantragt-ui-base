@@ -248,6 +248,12 @@ export default defineNuxtConfig({
 
     app: {
         head: {
+            // Static default description in the initial SPA document so scanners that do not
+            // execute JavaScript receive a meaningful description; public pages replace it
+            // with localized municipality copy via useHead once hydrated.
+            meta: [
+                { name: 'description', content: 'Anträge online stellen im digitalen Bürgerbüro.' }
+            ],
             // The native platform tokens are in the SPA document before JavaScript. The active frame
             // replaces this entry once its tenant config loads. After the bundled installation stylesheet
             // so the engine's regular token selectors keep their native specificity in dev and production.
@@ -295,6 +301,7 @@ export default defineNuxtConfig({
             ssoBundidEnabled: process.env.NUXT_PUBLIC_SSO_BUNDID_ENABLED === 'true' || isDev,
             websiteUrl: 'https://beantragt.ai',
             hideProductLinks: false,
+            robotsNoindex: false,
             civicPatchesUrl: 'https://civic-patches.de',
             docsUrl: '',
             docsLabel: '',

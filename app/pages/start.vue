@@ -9,6 +9,7 @@ import { publicJurisdictionName } from '~/utils/public-jurisdiction-config';
 import { publicFormPath, publicStatusLookupPath } from '~/utils/public-form-path';
 import { filterFormCatalog } from '~/utils/form-catalog-search';
 import { localeOrDefault } from '~/utils/locale-routing';
+import { isRobotsNoindex, robotsMetaContent } from '#shared/robots';
 import {
     publicContentFooterLinks,
     type PublicContentPageListResponse
@@ -97,8 +98,22 @@ const scopeQuery = computed(() => {
     return query;
 });
 
+const runtimeConfig = useRuntimeConfig();
+const startMetaDescription = computed(() =>
+    runtimeJurisdictionName.value
+        ? t('start.metaDescriptionWithJurisdiction', { jurisdiction: runtimeJurisdictionName.value })
+        : t('start.metaDescription')
+);
+const startRobotsMeta = computed(() =>
+    robotsMetaContent(isRobotsNoindex(runtimeConfig.public?.robotsNoindex))
+);
+
 useHead({
-    title: computed(() => startTitle.value)
+    title: computed(() => startTitle.value),
+    meta: computed(() => [
+        { name: 'description', content: startMetaDescription.value },
+        { name: 'robots', content: startRobotsMeta.value }
+    ])
 });
 
 // Session state from the header's shared probe; no request of this page.

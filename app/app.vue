@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { de, en } from '@nuxt/ui/locale';
+import { isRobotsNoindex } from '#shared/robots';
 
 const { locale, t } = useI18n();
+const runtimeConfig = useRuntimeConfig();
+const robotsNoindex = computed(() =>
+    isRobotsNoindex(runtimeConfig.public?.robotsNoindex)
+);
 
 // Nuxt UI labels its own controls (dialog close button, pagination, toasts)
 // from this locale; without it screen readers hear English "Close".
@@ -13,7 +18,8 @@ const toaster = computed(() => ({ label: t('common.toastAnnouncement') }));
 useHead({
     htmlAttrs: {
         lang: computed(() => locale.value === 'en' ? 'en' : 'de')
-    }
+    },
+    meta: computed(() => robotsNoindex.value ? [{ name: 'robots', content: 'noindex, nofollow' }] : [])
 });
 </script>
 

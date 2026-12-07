@@ -22,7 +22,9 @@ import { focusFormTarget } from '~/utils/form-focus';
 import { useLeaveConfirmation } from '~/composables/useLeaveConfirmation';
 import {
     getLocalizedFormSchemaDescription,
+    getLocalizedFormSchemaDescriptionLang,
     getLocalizedFormSchemaTitle,
+    getLocalizedFormSchemaTitleLang,
     parseStoredFormSchema
 } from '~/utils/form-schema';
 import { localizedPrivacyPath } from '~/utils/locale-routing';
@@ -36,6 +38,7 @@ interface PublicDocumentItem {
     id: string
     attributes: {
         title: string
+        langcode?: string
         description?: {
             processed?: string
         }
@@ -52,6 +55,7 @@ interface PublicContentSectionItem {
     id: string
     attributes: {
         title: string
+        langcode?: string
         body?: {
             processed?: string
         }
@@ -195,8 +199,16 @@ const localizedSchemaTitle = computed(() => schema.value
     ? getLocalizedFormSchemaTitle(schema.value, locale.value)
     : t('common.forms')
 );
+const localizedSchemaTitleLang = computed(() => schema.value
+    ? getLocalizedFormSchemaTitleLang(schema.value, locale.value)
+    : undefined
+);
 const localizedSchemaDescription = computed(() => schema.value
     ? getLocalizedFormSchemaDescription(schema.value, locale.value)
+    : undefined
+);
+const localizedSchemaDescriptionLang = computed(() => schema.value
+    ? getLocalizedFormSchemaDescriptionLang(schema.value, locale.value)
     : undefined
 );
 
@@ -623,7 +635,10 @@ useHead({
                 <dt class="inline">
                   {{ t('form.receipt.form') }}:
                 </dt>
-                <dd class="inline text-(--ui-text) [overflow-wrap:anywhere]">
+                <dd
+                  class="inline text-(--ui-text) [overflow-wrap:anywhere]"
+                  :lang="localizedSchemaTitleLang"
+                >
                   {{ localizedSchemaTitle }}
                 </dd>
               </div>
@@ -721,12 +736,16 @@ useHead({
       <!-- Form -->
       <div v-else>
         <header class="mx-auto max-w-6xl px-4 pt-8 sm:px-6 lg:px-8">
-          <h1 class="text-3xl font-semibold tracking-tight text-(--ui-text-highlighted)">
+          <h1
+            class="text-3xl font-semibold tracking-tight text-(--ui-text-highlighted)"
+            :lang="localizedSchemaTitleLang"
+          >
             {{ localizedSchemaTitle }}
           </h1>
           <p
             v-if="localizedSchemaDescription"
             class="mt-3 max-w-2xl text-sm leading-relaxed text-(--ui-text-muted)"
+            :lang="localizedSchemaDescriptionLang"
           >
             {{ localizedSchemaDescription }}
           </p>
