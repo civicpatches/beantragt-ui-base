@@ -2,6 +2,12 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.13.4 (2026-12-07)
+
+### Bug Fixes
+
+* **seo:** sharpen the English search descriptions of the start and municipality pages
+
 ## 0.13.3 (2026-12-07)
 
 ### Features

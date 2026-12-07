@@ -1921,7 +1921,7 @@ export default {
 
     home: {
         title: 'Choose jurisdiction',
-        metaDescription: 'Choose your city or county and submit applications online in the digital citizens portal.',
+        metaDescription: 'Choose your city or county to see which applications you can submit online.',
         subtitle: 'Choose city or county to see only the matching public forms.',
         loadError: 'Jurisdictions could not be loaded.',
         noJurisdictions: 'No public jurisdictions are currently available.',
@@ -6283,8 +6283,8 @@ export default {
     start: {
         title: 'What would you like to apply for?',
         titleWithJurisdiction: '{jurisdiction}: What would you like to apply for?',
-        metaDescription: 'Submit applications online in the digital citizens portal.',
-        metaDescriptionWithJurisdiction: '{jurisdiction}: Submit applications online in the digital citizens portal.',
+        metaDescription: 'Browse the applications you can submit online.',
+        metaDescriptionWithJurisdiction: '{jurisdiction}: Browse the applications you can submit online.',
         catalogSubtitle: 'Search by keyword or choose a form from the list.',
         noFormsAvailable: 'No forms are currently available.',
         catalogSearchPlaceholder: 'Search forms by title or description',
