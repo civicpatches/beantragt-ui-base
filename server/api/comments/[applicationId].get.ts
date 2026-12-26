@@ -4,6 +4,7 @@
  * Fetches comments for an application from Drupal.
  * Drupal authorizes access using the forwarded session cookie.
  */
+import { assertSingleJurisdictionApplication } from '../../utils/citizen-application-scope';
 import { checkCommentReadLimit } from '../../utils/case-read';
 import { createSafeError } from '../../utils/error-handling';
 import { setPrivateNoStore } from '../../utils/request-security';
@@ -27,6 +28,7 @@ export default defineEventHandler(async (event) => {
     validateUuid(applicationId, 'applicationId');
 
     await checkCommentReadLimit(event);
+    await assertSingleJurisdictionApplication(event, applicationId);
 
     const cookieHeader = getHeader(event, 'cookie') || '';
 

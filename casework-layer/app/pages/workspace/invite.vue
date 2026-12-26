@@ -217,6 +217,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import type { WorkspaceInvitePublic, WorkspaceInviteResponse } from '~/types';
 import { ADMIN_ENTRY_PATH, publicAdministrationPath } from '~/utils/public-form-path';
 
@@ -225,6 +226,7 @@ definePageMeta({
 });
 
 const { t, locale } = useI18n();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 const { isAuthenticated, isStaff, user, checkStatus, logout } = useAuth();
 
@@ -418,7 +420,7 @@ async function claimInvite() {
         invite.value = response.invite;
         if (response.status === 'claimed') {
             claimedEmail.value = response.invite.email;
-            claimedWorkspaceEntry.value = response.invite.workspace ? publicAdministrationPath(response.invite.workspace) : null;
+            claimedWorkspaceEntry.value = response.invite.workspace ? publicAdministrationPath({ ...response.invite.workspace, singleJurisdiction }) : null;
         }
         state.value = 'claimed';
     } catch (e: unknown) {

@@ -9,8 +9,11 @@ import {
     FORM_CONTEXT_SOURCE_TYPES,
     FORM_CONTEXT_SOURCE_USAGES,
     FORM_PRECHECK_FACT_TYPES,
-    FORM_PRECHECK_REVIEW_STATUSES
+    FORM_PRECHECK_REVIEW_STATUSES,
+    MAX_FORM_AGENT_INSTRUCTIONS_LENGTH
 } from '../../types/form';
+
+import { isForbiddenAgentInstructionsControlChar } from '../form-schema';
 
 const unsafeKeys = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype', '$ref', '$dynamicRef', '$recursiveRef']);
 
@@ -196,8 +199,16 @@ function buildImportSchema() {
         }).optional(),
         retention: z.strictObject({ dataRetentionDays: optionalInteger }).optional(),
         contextSources: z.array(contextSource).max(24).optional(),
-        precheckSchema: z.strictObject({ version: z.literal(1), criteria: z.array(precheckCriterion).max(32) }).optional()
-    });
+        precheckSchema: z.strictObject({ version: z.literal(1), criteria: z.array(precheckCriterion).max(32) }).optional(),
+        agentInstructions: string
+            .refine(value => ![...value].some(isForbiddenAgentInstructionsControlChar))
+            .transform(value => value.replace(/\r\n?/gu, '\n').trim())
+            .refine(value => [...value].length <= MAX_FORM_AGENT_INSTRUCTIONS_LENGTH)
+            .optional()
+    }).transform(({ agentInstructions, ...rest }) => ({
+        ...rest,
+        ...(agentInstructions ? { agentInstructions } : {})
+    }));
 }
 
 function isSafeJson(value: unknown, depth = 0): boolean {

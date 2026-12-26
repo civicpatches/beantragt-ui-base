@@ -40,6 +40,7 @@ function closeAutoFocus(event: Event) {
       variant="outline"
       trailing-icon="i-lucide-chevron-down"
       :label="t('admin.detail.eventWidget.newCount', { count: total })"
+      data-event-menu-trigger
       data-testid="application-event-menu"
     />
   </UDropdownMenu>

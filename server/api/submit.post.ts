@@ -102,7 +102,7 @@ function normalizeSubmissionLocale(value: unknown): SubmissionLocale {
     return normalized === 'en' ? 'en' : 'de';
 }
 
-async function assertSchemaIsPublished(schemaId: string): Promise<SchemaSubmissionContext> {
+async function assertSchemaIsPublished(schemaId: string, singleJurisdiction?: string): Promise<SchemaSubmissionContext> {
     const query = new URLSearchParams({
         'fields[form_schema--form_schema]': 'field_workflow_status,field_publication_scope,field_schema,field_jurisdiction,field_organisation,field_group',
         'fields[group--jur]': 'field_slug',
@@ -122,7 +122,7 @@ async function assertSchemaIsPublished(schemaId: string): Promise<SchemaSubmissi
                 field_group?: RawJsonApiRelationship
             }
         }
-        included?: RawJsonApiGroupResource[]
+        included?: Array<RawJsonApiGroupResource & { attributes?: { field_slug?: unknown } }>
     }>(`/jsonapi/form_schema/form_schema/${schemaId}?${query.toString()}`);
 
     if (
@@ -151,6 +151,16 @@ async function assertSchemaIsPublished(schemaId: string): Promise<SchemaSubmissi
     const jurisdiction = readGroupRelationship(response.data.relationships?.field_jurisdiction, 'group--jur')
       ?? readOrganisationJurisdiction(response.included, organisation)
       ?? (group?.type === 'group--jur' ? group : null);
+
+    if (singleJurisdiction && !response.included?.some(group =>
+        group.type === 'group--jur' && group.id === jurisdiction?.id && group.attributes?.field_slug === singleJurisdiction
+    )) {
+        throw createSafeError({
+            statusCode: 404,
+            message: 'errors.submit.formNotFound',
+            data: { code: 'errors.submit.formNotFound' }
+        });
+    }
 
     return {
         ...context,
@@ -780,7 +790,7 @@ export default defineEventHandler(async (event) => {
         });
     }
 
-    const schemaContext = await assertSchemaIsPublished(schemaId);
+    const schemaContext = await assertSchemaIsPublished(schemaId, useRuntimeConfig(event).public?.singleJurisdiction);
     const identity = normalizeIdentity(body.identity);
     const submissionLocale = normalizeSubmissionLocale(body.locale);
 

@@ -13,7 +13,7 @@
 @import "#build/beantragt-theme.css";
 
 textarea:not(.font-mono) {
-    font-family: var(--font-sans);
+    font-family: var(--bea-font-body, var(--font-sans));
     line-height: 1.55;
     min-height: 6rem;
 }

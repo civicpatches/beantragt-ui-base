@@ -13,6 +13,11 @@ definePageMeta({
 
 const { t } = useI18n();
 const { user } = useAuth();
+const railOptions = computed(() => (['off', 'static', 'dynamic'] as const).map(value => ({
+    value,
+    label: t('admin.settings.tenant.eventRail.' + value),
+    description: t('admin.settings.tenant.eventRail.' + value + 'Description')
+})));
 /** The organisation form sits in the dialog body, its "Speichern" in the footer. */
 const organisationFormId = 'admin-organisation-form';
 const archiveCancelId = 'admin-organisation-archive-cancel';
@@ -30,6 +35,7 @@ const {
     FIELD_IDS,
     ORGANISATION_FIELD_IDS,
     form,
+    eventRailMode,
     errors,
     organisationForm,
     organisationErrors,
@@ -47,6 +53,7 @@ const {
     archiveTarget,
     isArchiveModalOpen,
     isOrganisationWorkspace,
+    isJurisdictionSlugLocked,
     isDirty,
     organisationParentItems,
     workspaceRoute,
@@ -132,15 +139,16 @@ const parentLabel = computed(() => workspaceDetails.value?.parentOrganisation?.l
               </UFormField>
 
               <UFormField
-                :label="t('admin.settings.tenant.slugField')"
-                :description="t('admin.settings.tenant.slugHint')"
+                :label="t(isJurisdictionSlugLocked ? 'admin.settings.tenant.jurisdictionSlugField' : 'admin.settings.tenant.slugField')"
+                :description="t(isJurisdictionSlugLocked ? 'admin.settings.tenant.jurisdictionSlugLockedHint' : 'admin.settings.tenant.slugHint')"
                 name="slug"
-                required
+                :required="!isJurisdictionSlugLocked"
                 :error="errors.slug"
               >
                 <UInput
                   :id="FIELD_IDS.slug"
                   v-model="form.slug"
+                  :disabled="isJurisdictionSlugLocked"
                   :maxlength="127"
                   class="w-full max-w-xl font-mono"
                 />
@@ -171,6 +179,15 @@ const parentLabel = computed(() => workspaceDetails.value?.parentOrganisation?.l
               </div>
             </dl>
           </div>
+
+          <URadioGroup
+            v-if="workspaceDetails?.type === 'jurisdiction'"
+            v-model="eventRailMode"
+            name="eventRailMode"
+            :legend="t('admin.settings.tenant.eventRail.title')"
+            :items="railOptions"
+            :disabled="isSaving"
+          />
 
           <section
             v-if="isOrganisationWorkspace"

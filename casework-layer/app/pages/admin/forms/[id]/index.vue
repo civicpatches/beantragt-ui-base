@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { staffFormFeatures } from '~~/casework-layer/app/utils/staff-extensions';
 import { EDIT_ICON } from '~/utils/action-icons';
 import type { FormSchema } from '~/types/form';
@@ -32,6 +33,7 @@ definePageMeta({
 const { t, locale } = useI18n();
 const toast = useToast();
 const { resolveApiErrorMessage } = useApiErrorMessage();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 const { selectedWorkspaceKey, currentWorkspace, withWorkspaceQuery, workspaceRoute } = useWorkspaceContext();
 const { user, isAdmin } = useAuth();
@@ -802,6 +804,7 @@ const bulkIneligibleHasReason = computed(() => bulkActions?.bulkIneligibleHasRea
 type FormHeaderLink = 'public' | 'bulk' | 'view';
 const publicViewRoute = computed(() => isPublishedSchema.value && schemaPublicationScope.value === 'internet'
     ? publicFormPath({
+        singleJurisdiction,
         id: schemaId,
         jurisdictionSlug: currentWorkspace.value?.jurisdictionSlug,
         organisationSlug: currentWorkspace.value?.organisationSlug

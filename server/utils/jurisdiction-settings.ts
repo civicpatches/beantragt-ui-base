@@ -206,21 +206,41 @@ const VALIDATION_STATUSES = new Set([400, 422]);
  * render an inline field error. For every other status (incl. 5xx) only the
  * i18n fallback key is returned, so internal error text is never exposed.
  *
- * The top-level `message` always stays an i18n key so the client has a stable
- * fallback regardless of the upstream body.
+ * Branding may instead forward a validated code and field on any error
+ * status. These errors are localized by the UI and never carry raw detail.
  */
 export function safeErrorFromDrupal(
     status: number,
     rawBody: string,
-    fallbackKey: string
+    fallbackKey: string,
+    section?: SettingsSection | 'workspace'
 ): ReturnType<typeof createSafeError> {
     let detail: string | undefined;
     let field: string | undefined;
 
-    if (VALIDATION_STATUSES.has(status)) {
+    if (section === 'branding' || VALIDATION_STATUSES.has(status)) {
         try {
-            const parsed = JSON.parse(rawBody) as { error?: { message?: unknown, field?: unknown } };
+            const parsed = JSON.parse(rawBody) as { error?: { code?: unknown, message?: unknown, field?: unknown } };
             if (parsed?.error && typeof parsed.error === 'object') {
+                const code = parsed.error.code;
+                if (section === 'workspace' && status === 400 && code === 'errors.admin.workspaceJurisdictionSlugLocked'
+                  && parsed.error.field === 'slug') {
+                    return createSafeError({ statusCode: status, message: code, data: { code, field: 'slug' } });
+                }
+                const brandingField = parsed.error.field;
+                if (section === 'branding' && typeof code === 'string'
+                  && /^errors\.admin\.branding\.(?:invalidFavicon|fonts\.[a-zA-Z]+)$/u.test(code)) {
+                    const validField = typeof brandingField === 'string'
+                      && /^(?:faviconDataUrl|fonts(?:\.(?:heading|body)(?:\.family|\.faces(?:\.[0-3])?)?)?)$/u.test(brandingField);
+                    return createSafeError({
+                        statusCode: status,
+                        message: code,
+                        data: { code, ...(validField ? { field: brandingField } : {}) }
+                    });
+                }
+                if (!VALIDATION_STATUSES.has(status)) {
+                    return createSafeError({ statusCode: status, message: fallbackKey, data: { code: fallbackKey } });
+                }
                 if (typeof parsed.error.message === 'string') {
                     detail = parsed.error.message;
                 }

@@ -18,6 +18,7 @@ export interface CaseDetailApplication {
     id: string
     schemaId: string | null
     created?: string
+    revisionSequence?: number | null
     statusFlags: string[]
 }
 
@@ -39,11 +40,17 @@ export interface CaseDetailPanelContext {
     manualStatusAction: Readonly<Ref<string | null>>
     /** The page's workspace route for a path. */
     workspaceRoute: (path: string) => Exclude<RouteLocationRaw, string>
+    /** Resolves a human-readable schema label for a field ID, falling back to the field ID when unknown. */
+    getFieldLabel?: (fieldId: string) => string
+    /** Resolves the filename of an attachment by ID (case-insensitive), or null when unavailable. */
+    getAttachmentLabel?: (attachmentId: string) => string | null
     // panel to page
     /** A panel action runs (`source` names the panel); the page blocks its own mutations meanwhile. */
     setBusy: (source: string, busy: boolean) => void
     /** Reloads the application (the page's refresh). */
     refreshApplication: () => Promise<void>
+    /** Reloads the application comments / internal notes list. */
+    refreshMessages?: () => Promise<void>
     /** Remounts the response list (its previews changed). */
     bumpResponses: () => void
     /** Opens the data editor and moves the focus there. */

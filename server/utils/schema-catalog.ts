@@ -1,3 +1,4 @@
+import { publicFormPath } from '../../app/utils/public-form-path';
 import type { FormSchemaAttributes, JsonApiCollectionResponse } from '~/types/api';
 import {
     drupalPublicFetch,
@@ -217,12 +218,6 @@ function groupLabel(group: GroupResource | undefined, fallback: string | null): 
     return group?.attributes?.label || fallback;
 }
 
-function buildPublicFormPath(id: string, scope: SchemaScope): string {
-    if (!scope.jurisdictionSlug) return `/form/${id}`;
-    if (scope.organisationSlug) return `/${scope.jurisdictionSlug}/${scope.organisationSlug}/form/${id}`;
-    return `/${scope.jurisdictionSlug}/form/${id}`;
-}
-
 function stringList(value: unknown): string[] {
     if (!Array.isArray(value)) return [];
     return value.filter((item): item is string => typeof item === 'string').slice(0, 30);
@@ -273,7 +268,7 @@ export function localizeDiscoverableSchemas(schemas: DiscoverableSchema[], local
         .sort((a, b) => a.title.localeCompare(b.title, locale));
 }
 
-function normalizePublicFormSummaries(forms: PublicFormSummary[]): DiscoverableSchema[] {
+function normalizePublicFormSummaries(forms: PublicFormSummary[], singleJurisdiction?: string): DiscoverableSchema[] {
     return forms
         .map((form): DiscoverableSchema | null => {
             if (!form.id || !form.title) return null;
@@ -296,7 +291,7 @@ function normalizePublicFormSummaries(forms: PublicFormSummary[]): DiscoverableS
                 publicationScope: 'internet',
                 keywords: stringList(form.keywords),
                 ...scope,
-                path: buildPublicFormPath(form.id, scope),
+                path: publicFormPath({ ...scope, id: form.id, singleJurisdiction }),
                 i18n: normalizePublicFormTranslations(form.i18n)
             };
         })
@@ -448,7 +443,7 @@ export function normalizeDiscoverableSchemas(
                 jurisdictionLabel: scope.jurisdictionLabel,
                 organisationSlug: scope.organisationSlug,
                 organisationLabel: scope.organisationLabel,
-                path: buildPublicFormPath(item.id, scope),
+                path: publicFormPath({ ...scope, id: item.id }),
                 i18n: extractTranslations(attrs.field_schema)
             };
         })
@@ -497,9 +492,12 @@ async function loadDiscoverableSchemas(
 
 export async function fetchDiscoverableSchemas(options: DiscoverableCatalogOptions = {}): Promise<DiscoverableSchema[]> {
     const includeDrafts = options.includeDrafts ?? shouldIncludeDraftSchemas();
+    const singleJurisdiction = useRuntimeConfig().public?.singleJurisdiction;
     if (includeDrafts) {
-        return loadDiscoverableSchemas(true);
+        const schemas = await loadDiscoverableSchemas(true);
+        return singleJurisdiction ? schemas.filter(schema => schema.jurisdictionSlug === singleJurisdiction) : schemas;
     }
+    if (singleJurisdiction) return fetchDiscoverableSchemasForScope(singleJurisdiction);
 
     return cachedPublicCatalog('global', signal => loadDiscoverableSchemas(false, signal));
 }
@@ -511,6 +509,8 @@ export async function fetchDiscoverableSchemasForScope(
 ): Promise<DiscoverableSchema[]> {
     const normalizedJurisdictionSlug = normalizeSlug(jurisdictionSlug);
     const normalizedOrganisationSlug = organisationSlug ? normalizeSlug(organisationSlug) : null;
+    const singleJurisdiction = useRuntimeConfig().public?.singleJurisdiction;
+    if (singleJurisdiction && normalizedJurisdictionSlug !== singleJurisdiction) return [];
     if (!normalizedJurisdictionSlug || (organisationSlug && !normalizedOrganisationSlug)) {
         return [];
     }
@@ -542,6 +542,6 @@ export async function fetchDiscoverableSchemasForScope(
             { headers, signal }
         );
 
-        return normalizePublicFormSummaries(response.data || []);
+        return normalizePublicFormSummaries(response.data || [], useRuntimeConfig().public?.singleJurisdiction);
     });
 }

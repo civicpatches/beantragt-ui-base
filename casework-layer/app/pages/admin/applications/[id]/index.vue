@@ -9,7 +9,9 @@ import type {
 } from '~/types';
 import { provideApplicationEvents } from '~/composables/useApplicationEvents';
 import { staffFetch } from '~~/casework-layer/app/composables/api/useStaffSessionFetch';
+import { useEventRailMode } from '~/composables/useEventRailMode';
 import { useApplicationEventTargets } from '~/composables/useApplicationEventTargets';
+import ApplicationEventWidget from '~~/casework-layer/app/components/admin/ApplicationEventWidget.vue';
 import ApplicationEventMenu from '~~/casework-layer/app/components/admin/ApplicationEventMenu.vue';
 import { APPLICATION_MESSAGE_COMPOSER, flashEventTarget, registeredApplicationEvents } from '~/utils/application-events';
 import { useAdminApplicationEvents } from '~~/casework-layer/app/composables/useAdminApplicationEvents';
@@ -424,7 +426,7 @@ function acknowledgeEvents(kind: AdminApplicationSinceSeenKind, tokens: string[]
     return result;
 }
 function acknowledgeEvent(kind: AdminApplicationEventKind, id: string): Promise<boolean> {
-    if (kind === 'transfer' || kind === 'release') return Promise.resolve(true);
+    if (kind === 'transfer' || kind === 'release' || kind === 'agent') return Promise.resolve(true);
     if (kind === 'message') return Promise.resolve(false);
     const snapshot = targetEvents.value;
     const ids = snapshot?.newEventIds?.[kind] ?? [];
@@ -449,12 +451,14 @@ onBeforeRouteLeave(async (to) => {
     // The returning list must request the reader's state after the opening receipt settles.
     if (/\/admin\/(?:applications|forms\/[^/]+)\/?$/.test(to.path)) await openingReceipt;
 });
+const eventRailFits = ref(false);
+const { enabled: eventRailEnabled, dynamic: dynamicRail } = useEventRailMode(() => currentWorkspace.value?.eventRailMode);
 const jumpEventCounts = computed(() => {
     const counts = { ...eventCounts.value };
     Reflect.deleteProperty(counts, 'message');
     return counts;
 });
-const eventTargets = useApplicationEventTargets({ root: eventRoot, counts: jumpEventCounts, snapshot: targetEvents, scope: eventScope, acknowledge: acknowledgeEvent });
+const eventTargets = useApplicationEventTargets({ root: eventRoot, dynamicRail, counts: jumpEventCounts, snapshot: targetEvents, scope: eventScope, acknowledge: acknowledgeEvent });
 async function refreshEventCounts() {
     const generation = requestGeneration();
     const acknowledgement = requestAcknowledgement();
@@ -495,13 +499,29 @@ async function focusEvent(kind: AdminApplicationEventKind) {
     }
     const focus = () => {
         const section = document.getElementById(sectionId);
-        if (!current() || !section || (kind !== 'message' && section.getAttribute('data-event-ready') === 'false')) return false;
-        if (kind === 'message') {
+        if (!current() || !section || section.closest('[inert]') || (kind !== 'message' && section.getAttribute('data-event-ready') === 'false')) return false;
+        // Older assignment responses carry a count without entry IDs. The
+        // loaded section is still a valid jump, never a receipt for an unknown ID.
+        const focusSection = () => {
+            if (!section.hasAttribute('tabindex')) section.tabIndex = -1;
             section.focus({ preventScroll: true });
             section.scrollIntoView({ block: 'nearest' });
             flashEventTarget(section);
+        };
+        const sectionOnly = kind === 'message'
+          || (kind === 'assigned' && !targetEvents.value?.newEventIds?.assigned?.length && !!jumpEventCounts.value.assigned);
+        let reached = false;
+        if (sectionOnly) {
+            focusSection();
+            reached = true;
+        } else if (eventTargets.focus(kind)) {
+            reached = true;
+        } else if (kind === 'agent') {
+            // Once the agent card is ready (e.g. HTTP 503 load error or disappeared proposal),
+            // fall back to the loaded section instead of keeping the observer pending.
+            focusSection();
+            reached = true;
         }
-        const reached = kind === 'message' || eventTargets.focus(kind);
         if (reached) {
             stop();
             if (route.hash === `#${sectionId}`) void router.replace({ path: route.path, query: route.query, hash: '' });
@@ -512,7 +532,7 @@ async function focusEvent(kind: AdminApplicationEventKind) {
     observer = new MutationObserver(() => {
         focus();
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-event-ready', 'data-event-target'] });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-event-ready', 'data-event-target', 'inert'] });
 }
 watch([showContent, () => route.hash], async ([ready, hash]) => {
     stopEventFocus?.();
@@ -866,7 +886,13 @@ const {
 const caseDetailPanelContext: CaseDetailPanelContext = {
     applicationId,
     application: computed(() => application.value
-        ? { id: application.value.id, schemaId: application.value.schemaId, created: application.value.created, statusFlags: application.value.statusFlags }
+        ? {
+            id: application.value.id,
+            schemaId: application.value.schemaId,
+            created: application.value.created,
+            revisionSequence: typeof response.value?.meta?.revisionSequence === 'number' ? response.value.meta.revisionSequence : null,
+            statusFlags: application.value.statusFlags
+        }
         : null),
     isStaff,
     isAdmin,
@@ -874,10 +900,18 @@ const caseDetailPanelContext: CaseDetailPanelContext = {
     formWorkflowTo,
     manualStatusAction: computed(() => manualStatusWay.value === 'correction' ? t('admin.detail.statusReviewAction') : manualStatusWay.value === 'change' ? t('admin.detail.changeStatus') : null),
     workspaceRoute: path => workspaceRoute(path),
+    getFieldLabel: fieldId => getFieldLabel(fieldId),
+    getAttachmentLabel: (attachmentId) => {
+        const needle = attachmentId.toLowerCase();
+        const found = applicationAttachments.value.find(att => att.id?.toLowerCase() === needle);
+        const filename = found?.filename?.trim();
+        return filename || null;
+    },
     setBusy: (source, busy) => {
         panelBusy.value = { ...panelBusy.value, [source]: busy };
     },
     refreshApplication: () => refresh(),
+    refreshMessages: () => fetchComments(),
     bumpResponses: () => {
         externalResponsesVersion.value += 1;
     },
@@ -927,9 +961,19 @@ useHead({
     @focus-messages="focusEvent('message')"
     @delete="openDeleteDialog"
   >
+    <template #gutter>
+      <ApplicationEventWidget
+        v-if="showContent && !arrangingSections && eventRailEnabled"
+        :key="eventScope"
+        :dynamic="dynamicRail"
+        :items="eventTargets.items.value"
+        @fit="eventRailFits = $event"
+        @select="focusEvent"
+      />
+    </template>
     <template #event-actions>
       <ApplicationEventMenu
-        v-if="showContent && !arrangingSections"
+        v-if="showContent && !arrangingSections && eventRailEnabled && !eventRailFits"
         :items="eventTargets.items.value"
         @select="focusEvent"
       />
@@ -1349,6 +1393,13 @@ useHead({
             :boolean-labels="booleanLabels"
             :field-label="getFieldLabel"
             :format-crm-value="formatApplicationDataValue"
+          />
+        </template>
+        <template #agent>
+          <StaffExtensionOutlet
+            :key="`agent-${contentGeneration}`"
+            name="case-agent"
+            :context="caseDetailPanelContext"
           />
         </template>
         <template #docgen>

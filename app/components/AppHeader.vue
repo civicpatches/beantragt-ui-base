@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { inject } from 'vue';
 import {
     headerLoginQuery,
@@ -46,6 +47,7 @@ const props = withDefaults(defineProps<{
     skipTo?: string
     /** Workspace of the links; defaults to the one in the route (the error page passes none for an unknown municipality) */
     workspace?: PublicFormPathInput
+    startFormLogin?: () => Promise<void>
 }>(), {
     backTo: undefined,
     backLabel: undefined,
@@ -66,7 +68,8 @@ const citizenHost = useRuntimeConfig().public.uiMode === 'citizen';
 const { authenticated, statusChecked, user, loading, logout, ensureStatus } = useAuth();
 const router = useRouter();
 const route = useRoute();
-const publicWorkspace = computed(() => props.workspace ?? publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const publicWorkspace = computed(() => props.workspace ? { ...props.workspace, singleJurisdiction } : publicWorkspaceFromRoute(route, singleJurisdiction));
 // The login page itself offers no "Anmelden" that leads to the login page.
 const onLoginPage = computed(() => route.path.endsWith('/auth/login'));
 // "You are here": the soft fill is a state, not a rank.
@@ -90,6 +93,13 @@ const loginTarget = computed(() => ({
 // The header asks once itself and shows no auth-dependent entry until the
 // answer is in, instead of the wrong one.
 const authKnown = computed(() => authenticated.value || statusChecked.value);
+
+async function handleLoginClick(event: MouseEvent): Promise<void> {
+    if (!props.startFormLogin || event.defaultPrevented || event.button !== 0
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    await props.startFormLogin();
+}
 
 onMounted(() => {
     if (!authenticated.value && !statusChecked.value) {
@@ -315,6 +325,7 @@ const accountLabel = computed(() => accountIdentity.value
             icon="i-lucide-log-in"
             :ui="labelledButtonUi"
             data-testid="app-header-login"
+            @click="handleLoginClick"
           >
             {{ t('common.login') }}
           </UButton>

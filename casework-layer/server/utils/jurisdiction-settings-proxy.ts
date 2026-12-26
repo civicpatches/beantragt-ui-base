@@ -108,7 +108,8 @@ export async function saveJurisdictionSettings(event: H3Event, fixedSection?: Se
             throw safeErrorFromDrupal(
                 response.status,
                 errorBody,
-                'errors.admin.settingsSaveFailed'
+                'errors.admin.settingsSaveFailed',
+                section
             );
         }
 

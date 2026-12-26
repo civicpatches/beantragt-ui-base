@@ -18,7 +18,7 @@ const linkAttrs = computed(() => ({
     'aria-label': props.ariaSuffix ? `${meaning.value}: ${props.ariaSuffix}` : meaning.value,
     'data-test': attrs['data-test'] ?? 'section-event-pill',
     'data-event-kind': props.kind,
-    'class': ['inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center whitespace-nowrap rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', attrs.class]
+    'class': ['group inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center whitespace-nowrap rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', attrs.class]
 }));
 const isAction = computed(() => event.value.color !== 'neutral');
 const iconClass = computed(() => event.value.color === 'error' ? 'text-error' : 'text-warning');
@@ -43,11 +43,12 @@ const iconClass = computed(() => event.value.color === 'error' ? 'text-error' : 
         variant="soft"
         size="sm"
         :label="iconOnly ? undefined : messageTotal ?? (count > 1 ? count : undefined)"
-        class="rounded-full whitespace-nowrap"
+        :class="['min-h-6 min-w-6 shrink-0 justify-center rounded-full align-middle whitespace-nowrap tabular-nums transition-colors group-hover:bg-accented', !iconOnly && (messageTotal !== undefined || count > 1) ? 'px-1.5' : 'px-1']"
         aria-hidden="true"
       >
         <template #leading>
           <UIcon
+            data-event-icon
             :name="event.icon"
             class="size-3.5 shrink-0"
             :class="isAction ? iconClass : 'text-muted'"

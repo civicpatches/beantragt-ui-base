@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { ADMIN_ENTRY_PATH, publicAdministrationPath, publicWorkspaceFromRoute } from '~/utils/public-form-path';
 
 // The way on for signed-in staff on the login page. `to` is the admin
@@ -10,10 +11,11 @@ const props = defineProps<{
 
 const { t } = useI18n();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const { workspaceRoute } = useWorkspaceContext();
 const target = computed(() => {
     if (props.to) return props.to;
-    return publicAdministrationPath(publicWorkspaceFromRoute(route)) ?? workspaceRoute(ADMIN_ENTRY_PATH).path;
+    return publicAdministrationPath(publicWorkspaceFromRoute(route, singleJurisdiction)) ?? workspaceRoute(ADMIN_ENTRY_PATH).path;
 });
 </script>
 

@@ -30,6 +30,14 @@ function citizenApplicationsPath(event: Parameters<typeof getQuery>[0]): string 
     const query = getQuery(event);
     const params = new URLSearchParams();
     const jurisdiction = normalizePublicSlug(query.jurisdiction);
+    const singleJurisdiction = useRuntimeConfig(event).public?.singleJurisdiction;
+    if (singleJurisdiction && jurisdiction !== singleJurisdiction) {
+        throw createSafeError({
+            statusCode: 404,
+            message: 'workspace.not_found',
+            data: { code: 'workspace.not_found' }
+        });
+    }
     const organisation = normalizePublicSlug(query.organisation || query.organization || query.org);
     if (jurisdiction) params.set('jurisdiction', jurisdiction);
     if (organisation) params.set('organisation', organisation);

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 /**
  * Embed Settings Page
  *
@@ -138,12 +139,14 @@ const selectedSchemaLabel = computed(() => {
 
 // ── Build Embed URL ─────────────────────────────────────────────
 
+const singleJurisdiction = useSingleJurisdiction();
 const requestUrl = useRequestURL();
 
 const embedUrl = computed(() => {
     if (!selectedSchemaId.value) return '';
 
     const base = `${requestUrl.origin}${publicFormPath({
+        singleJurisdiction,
         id: selectedSchemaId.value,
         jurisdictionSlug: currentWorkspace.value?.jurisdictionSlug,
         organisationSlug: currentWorkspace.value?.organisationSlug

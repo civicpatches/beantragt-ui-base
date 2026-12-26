@@ -28,8 +28,8 @@ function canTakeFocus(element: HTMLElement): boolean {
     return true;
 }
 
-export function focusFormTarget(targetId: string, root: Document = document): boolean {
-    const target = root.getElementById(targetId);
+export function focusFormTarget(targetId: string | HTMLElement, root: Document = document): boolean {
+    const target = typeof targetId === 'string' ? root.getElementById(targetId) : targetId;
     if (!target) return false;
 
     const candidates = [target, ...target.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]

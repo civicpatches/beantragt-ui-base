@@ -41,7 +41,7 @@ export type EnvelopeCoverState = typeof ENVELOPE_COVER_STATES[number];
 /** How the target was set: read from the cover, typed identifier, typed Aktenzeichen, step-4 proposal. */
 export const ENVELOPE_TARGET_SOURCES = ['cover', 'code', 'manual', 'reference_number'] as const;
 export type EnvelopeTargetSource = typeof ENVELOPE_TARGET_SOURCES[number];
-export const ENVELOPE_RECEIVED_ON_SOURCES = ['batch', 'folder', 'manual'] as const;
+export const ENVELOPE_RECEIVED_ON_SOURCES = ['batch', 'folder', 'manual', 'mail'] as const;
 export type EnvelopeReceivedOnSource = typeof ENVELOPE_RECEIVED_ON_SOURCES[number];
 /** Why a file of the envelope was not taken over (items without a servable file). */
 export const ENVELOPE_REJECTED_CODES = ['too_large', 'malware_detected', 'duplicate', 'unsupported_type', 'entry_unreadable', 'empty_or_truncated', 'other'] as const;

@@ -8,6 +8,7 @@
  * consent covered and records the withdrawal; applications and their consent
  * records stay.
  */
+import { withSingleJurisdictionQuery } from '../../../../../../utils/single-jurisdiction-query';
 import { createSafeError } from '../../../../../../utils/error-handling';
 import { requireSameOriginRequest, setPrivateNoStore } from '../../../../../../utils/request-security';
 
@@ -56,7 +57,7 @@ export default defineEventHandler(async (event) => {
         });
         headers['X-CSRF-Token'] = await fetchCsrfToken(cookieHeader, event);
 
-        const response = await drupalSessionRequest(event, `/api/citizen/applicant-profile/${id}/consent/${kind}/withdraw`, {
+        const response = await drupalSessionRequest(event, withSingleJurisdictionQuery(event, `/api/citizen/applicant-profile/${id}/consent/${kind}/withdraw`), {
             method: 'POST',
             headers,
             body: '{}'

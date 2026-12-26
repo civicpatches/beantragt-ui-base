@@ -236,15 +236,18 @@ export function erasureSharedContactEmail(keeps: ErasureKeptApplication[]): stri
 /**
  * Maps a refused Drupal erasure call to the error the citizen sees.
  *
- * Drupal answers 403 for non-citizen accounts (code
- * gdpr.not_citizen_account), but also when the Drupal session has expired
- * while the browser still holds the cookie, or when the CSRF check fails.
- * Only the first case means "this function is not for you"; the others ask
- * the citizen to log in again.
+ * Drupal includes a specific code when the account cannot use erasure.
+ * Other 403 responses can indicate an expired session or a failed CSRF
+ * check and ask the citizen to log in again.
  */
 export function erasureRefusal(status: number, body: unknown, fallbackCode: string): { statusCode: number, code: string } {
-    if (status === 403 && isRecord(body) && body.code === 'gdpr.not_citizen_account') {
-        return { statusCode: 403, code: 'errors.citizen.deleteNotAllowed' };
+    if (status === 403 && isRecord(body)) {
+        if (body.code === 'gdpr.shared_demo_account') {
+            return { statusCode: 403, code: 'errors.citizen.sharedDemoAccount' };
+        }
+        if (body.code === 'gdpr.not_citizen_account') {
+            return { statusCode: 403, code: 'errors.citizen.deleteNotAllowed' };
+        }
     }
     if (status === 401 || status === 403) {
         return { statusCode: 401, code: 'errors.auth.notAuthenticated' };

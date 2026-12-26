@@ -6,6 +6,7 @@
  *
  */
 import { resolveApiErrorMessageWithTranslator } from '~/composables/api/useApiErrorMessage';
+import { clearFormLoginDraft } from '~/utils/form-login-draft';
 
 import { STAFF_HOST_ERROR } from '#shared/ui-mode';
 
@@ -353,6 +354,7 @@ export function useAuth() {
             await $fetch('/api/auth/logout', {
                 method: 'POST'
             });
+            clearFormLoginDraft();
             expireSession();
             return true;
         } catch (e: unknown) {
@@ -360,6 +362,7 @@ export function useAuth() {
               ?? (e as { status?: number }).status
               ?? (e as { response?: { status?: number } }).response?.status;
             if (status === 401 || await sessionIsGone()) {
+                clearFormLoginDraft();
                 expireSession();
                 return true;
             }

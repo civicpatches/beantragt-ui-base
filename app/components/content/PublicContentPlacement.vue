@@ -37,6 +37,7 @@ const props = withDefaults(defineProps<{
     error?: boolean
     compact?: boolean
     inlineDocuments?: boolean
+    plain?: boolean
     iconClass?: string
 }>(), {
     title: '',
@@ -48,6 +49,7 @@ const props = withDefaults(defineProps<{
     error: false,
     compact: false,
     inlineDocuments: false,
+    plain: false,
     iconClass: 'text-(--ui-primary)'
 });
 
@@ -93,13 +95,15 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
     :data-public-content-placement="inlineDocuments ? 'inline-documents' : 'section'"
     :class="inlineDocuments
       ? 'space-y-2'
-      : ['rounded-lg border border-(--ui-border) bg-(--ui-bg-elevated)/60 p-4 sm:p-5', { 'p-4 sm:p-4': compact }]"
+      : plain ? 'border-t border-default pt-4'
+        : ['rounded-lg border border-(--ui-border) bg-(--ui-bg-elevated)/60 p-4 sm:p-5', { 'p-4 sm:p-4': compact }]"
   >
     <div
       v-if="(title || description) && !inlineDocuments"
       class="mb-4 flex items-start gap-3"
     >
       <UIcon
+        v-if="!plain"
         :name="icon"
         class="mt-0.5 size-5 shrink-0"
         :class="iconClass"
@@ -108,7 +112,7 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
         <h2
           v-if="title"
           class="font-semibold text-(--ui-text-highlighted)"
-          :class="compact ? 'text-sm' : 'text-base'"
+          :class="compact || plain ? 'text-sm' : 'text-base'"
         >
           {{ title }}
         </h2>
@@ -121,8 +125,15 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
       </div>
     </div>
 
+    <p
+      v-if="error && plain"
+      role="status"
+      class="text-sm text-muted"
+    >
+      {{ t('content.sectionLoadFailed') }}
+    </p>
     <UAlert
-      v-if="error"
+      v-else-if="error"
       role="status"
       color="warning"
       icon="i-lucide-triangle-alert"
@@ -150,7 +161,8 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
           {{ section.attributes.title }}
         </h3>
         <div
-          class="prose prose-neutral dark:prose-invert max-w-prose text-sm text-(--ui-text-muted)"
+          class="prose max-w-prose text-sm text-muted"
+          :class="plain ? 'space-y-2 [&_a]:text-primary [&_a]:underline [&_strong]:text-highlighted' : 'prose-neutral dark:prose-invert'"
           v-html="section.attributes.body?.processed"
         />
       </article>
@@ -164,21 +176,23 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
           :key="document.id"
           :class="inlineDocuments
             ? 'flex items-center justify-between gap-3 border-y border-(--ui-border) py-2'
-            : [
-              'flex flex-col gap-3 rounded-md border border-(--ui-border) bg-(--ui-bg) p-3',
-              compact ? '' : 'sm:flex-row sm:items-center sm:justify-between',
-            ]"
+            : plain ? 'flex flex-col items-start gap-2 border-t border-default py-2'
+              : [
+                'flex flex-col gap-3 rounded-md border border-(--ui-border) bg-(--ui-bg) p-3',
+                compact ? '' : 'sm:flex-row sm:items-center sm:justify-between',
+              ]"
         >
           <div class="min-w-0">
             <p
-              class="font-medium text-(--ui-text-highlighted)"
+              class="break-words font-medium text-highlighted"
               :lang="contentLang(document.attributes.langcode)"
             >
               {{ document.attributes.title }}
             </p>
             <div
               v-if="document.attributes.description?.processed && !inlineDocuments"
-              class="prose prose-neutral dark:prose-invert mt-1 max-w-prose text-sm text-(--ui-text-muted)"
+              class="prose mt-1 max-w-prose text-sm text-muted"
+              :class="plain ? 'space-y-2 [&_a]:text-primary [&_a]:underline [&_strong]:text-highlighted' : 'prose-neutral dark:prose-invert'"
               :lang="contentLang(document.attributes.langcode)"
               v-html="document.attributes.description.processed"
             />
@@ -195,7 +209,7 @@ function publicDocumentFileSize(document: PublicDocumentItem): string {
             rel="noopener noreferrer"
             icon="i-lucide-download"
             color="neutral"
-            variant="soft"
+            :variant="plain ? 'link' : 'soft'"
             class="shrink-0"
             :aria-label="t('form.publicDocumentDownloadAria', {
               title: document.attributes.title,

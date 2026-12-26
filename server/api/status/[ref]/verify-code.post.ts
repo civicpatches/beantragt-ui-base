@@ -3,6 +3,7 @@
  *
  * Verifies a one-time email code and returns non-PII status data.
  */
+import { withSingleJurisdictionQuery } from '../../../utils/single-jurisdiction-query';
 import { requireSameOriginRequest, setPrivateNoStore } from '../../../utils/request-security';
 import { publicStatusProxyHeaders } from '../../../utils/public-status-proxy';
 
@@ -77,7 +78,7 @@ export default defineEventHandler(async (event) => {
         });
     }
 
-    const response = await fetch(`${apiBase}/api/status/${ref}/verify-code`, {
+    const response = await fetch(apiBase + withSingleJurisdictionQuery(event, `/api/status/${ref}/verify-code`), {
         method: 'POST',
         headers: {
             'Accept': 'application/json',

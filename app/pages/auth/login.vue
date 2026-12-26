@@ -52,7 +52,7 @@
         class="sr-only"
       >{{ t('auth.login.errorPrefix', { error: displayError }) }}</span>
       <span
-        v-else-if="step === 'code-sent' && !showSignedIn"
+        v-else-if="step === 'code-sent' && !showSignedIn && !manualDemo"
         class="sr-only"
       >{{ t('auth.login.codeSentAria', { email: codeSentEmail }) }}</span>
     </div>
@@ -151,7 +151,7 @@
       >
         <UFormField
           :label="t('auth.login.emailLabel')"
-          :description="t('auth.login.emailHint')"
+          :description="emailHint"
           :error="emailError ?? undefined"
           size="xl"
         >
@@ -203,7 +203,7 @@
       </div>
     </template>
 
-    <!-- Step 2: the code from the mail, in ONE field. -->
+    <!-- Step 2: the code from the mail, as six numeric OTP boxes. -->
     <template v-else-if="!codeSignInPending && step === 'code-sent'">
       <UAlert
         v-if="!displayError"
@@ -213,7 +213,8 @@
         class="mb-6"
       >
         <template #description>
-          <span>{{ t('auth.login.codeSentPrefix') }} <strong>{{ codeSentEmail }}</strong> {{ t('auth.login.codeSentSuffix') }}</span>
+          <span v-if="manualDemo">{{ t(manualDemo.readyKey, { email: codeSentEmail }) }}</span>
+          <span v-else>{{ t('auth.login.codeSentPrefix') }} <strong>{{ codeSentEmail }}</strong> {{ t('auth.login.codeSentSuffix') }}</span>
         </template>
       </UAlert>
 
@@ -225,22 +226,25 @@
       >
         <UFormField
           :label="t('auth.login.enterCode')"
-          :description="t(codeHintTranslationKey)"
+          :description="codeHint"
           :error="codeError ?? undefined"
           size="xl"
         >
-          <UInput
+          <UPinInput
             id="login-code"
             ref="codeField"
-            v-model="codeInput"
+            v-model="codeDigits"
+            :length="codeLength"
+            type="number"
+            otp
+            autofocus
             size="xl"
-            type="text"
-            inputmode="numeric"
-            autocomplete="one-time-code"
             :disabled="loading"
-            class="w-40 font-mono"
+            role="group"
+            :aria-label="t('auth.login.enterCode')"
             data-testid="login-code"
-            @paste="onCodePaste"
+            @input.capture="handleCodeInputCapture"
+            @complete="handleVerifyCode"
           />
         </UFormField>
 
@@ -289,26 +293,61 @@
       class="mt-6 text-sm"
     />
 
+    <section
+      v-if="showManualDemo && manualDemo"
+      class="mt-10"
+      aria-labelledby="login-manual-demo-title"
+      data-testid="login-manual-demo"
+    >
+      <USeparator class="mb-6" />
+      <h2
+        id="login-manual-demo-title"
+        class="text-base font-semibold text-highlighted"
+      >
+        {{ t(manualDemo.titleKey) }}
+      </h2>
+      <p class="mt-1 text-sm text-muted">
+        {{ t(manualDemo.hintKey, { code: manualDemo.code }) }}
+      </p>
+      <p class="mt-1 text-sm text-muted">
+        {{ t(manualDemo.instructionsKey) }}
+      </p>
+    </section>
+
     <AppExtensionOutlet
       v-if="!showSignedIn"
       name="login-actions"
       :component-props="{ loading, administrationPath: publicAdministrationEntry, citizenReturnPath, signInWithCode }"
     />
+    <UButton
+      v-if="formDraftReturn"
+      :to="formDraftReturn"
+      color="neutral"
+      variant="ghost"
+      icon="i-lucide-arrow-left"
+      class="mt-4"
+    >
+      {{ t('form.loginDraft.backToForm') }}
+    </UButton>
   </CitizenPage>
 </template>
 
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { inject } from 'vue';
-import { loginCodeHintKey } from '~/utils/auth-ui-extensions';
+import { demoLoginHintsKey } from '~/utils/auth-ui-extensions';
+import { useOtpPinInput } from '~/composables/useOtpPinInput';
 import CitizenPage from '~/components/citizen/Page.vue';
 import AppExtensionOutlet from '~/components/AppExtensionOutlet.vue';
 import AppProductLinks from '~/components/AppProductLinks.vue';
 import { useLoadedPublicJurisdictionConfig } from '~/composables/usePublicJurisdictionConfig';
 import { useBundidAvailability } from '~/composables/useBundidAvailability';
 import { ssoErrorMessageKey } from '~/utils/sso-error';
+import { currentFormLoginDraftReturn, FORM_LOGIN_DRAFT_QUERY, scheduleFormLoginDraftExpiry } from '~/utils/form-login-draft';
 import { appBasePath } from '#shared/app-base-path';
 import {
     ADMIN_ENTRY_PATH,
+    headerLoginQuery,
     publicAdministrationPath,
     publicApplicationsPath,
     safeExternalAuthReturnPath,
@@ -322,13 +361,17 @@ definePageMeta({
 });
 
 const { t, locale } = useI18n();
-const codeHintTranslationKey = inject(loginCodeHintKey, 'auth.login.codeHint');
+const demoLoginHints = inject(demoLoginHintsKey, undefined);
+const manualDemo = demoLoginHints?.manual;
+const emailHint = computed(() => t('auth.login.emailHint'));
+const codeHint = computed(() => t(demoLoginHints?.descriptionKey ?? 'auth.login.codeHint'));
 const router = useRouter();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const runtimeConfig = useRuntimeConfig();
 const citizenHost = runtimeConfig.public.uiMode === 'citizen';
 const bundIdAvailable = useBundidAvailability();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const tenantConfig = useLoadedPublicJurisdictionConfig(() => publicWorkspace.value.jurisdictionSlug);
 const applicationsPath = computed(() => publicApplicationsPath(publicWorkspace.value));
 // The administration entry, from the same source as the header's "Verwaltung"
@@ -353,13 +396,9 @@ const {
 } = useAuth();
 
 const email = ref('');
-// One field for the code. Digits only, so a pasted "123 456" or the
-// code the phone offers above its keyboard both count.
-const codeInput = ref('');
 const emailError = ref<string | null>(null);
 const codeError = ref<string | null>(null);
 const emailField = ref<{ inputRef?: HTMLInputElement } | null>(null);
-const codeField = ref<{ inputRef?: HTMLInputElement } | null>(null);
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const codeSignInPending = ref(false);
 /**
@@ -372,42 +411,30 @@ const signingIn = ref(false);
 // The session state comes from the header's one shared status probe
 // (`ensureStatus`); this page adds no request of its own.
 const showSignedIn = computed(() => authenticated.value && !signingIn.value);
+const showManualDemo = computed(() =>
+    Boolean(manualDemo) && !notAllowedOnHost?.value && !showSignedIn.value && !codeSignInPending.value
+);
 const ssoLoading = ref(false);
 const landingError = ref<string | null>(null);
 
-function cleanCode(value: string): string {
-    return value.replace(/\D/gu, '').slice(0, codeLength.value);
-}
+const showCodeStep = computed(() =>
+    step.value === 'code-sent' && !codeSignInPending.value && !showSignedIn.value && !notAllowedOnHost?.value
+);
 
-const code = computed(() => cleanCode(codeInput.value));
-
-// No `maxlength` on the field. A browser applies it to pasted text BEFORE
-// the digits are filtered, so " 123456" or "123 456" kept only five digits and
-// the field was full. Instead the field itself holds digits only, at most the
-// code length, after every input and paste. UInput binds `:value`, so the DOM
-// is written too: a cleaned value equal to the previous one would not patch it.
-watch(codeInput, (value) => {
-    const cleaned = cleanCode(value);
-    if (cleaned !== value) codeInput.value = cleaned;
-    const element = codeField.value?.inputRef;
-    if (element && element.value !== cleaned) element.value = cleaned;
-}, { flush: 'post' });
-
-function onCodePaste(event: ClipboardEvent) {
-    const element = event.target as HTMLInputElement | null;
-    if (!element) return;
-    event.preventDefault();
-    const pasted = event.clipboardData?.getData('text') ?? '';
-    const start = element.selectionStart ?? element.value.length;
-    const end = element.selectionEnd ?? start;
-    codeInput.value = cleanCode(element.value.slice(0, start) + pasted + element.value.slice(end));
-}
-const isValidCode = computed(() => code.value.length === codeLength.value);
-
-// Checking starts by itself once the field holds the whole code, as the
-// boxes did on `complete`.
-watch(code, (next, previous) => {
-    if (next.length === codeLength.value && next !== previous && !loading.value) void handleVerifyCode();
+const {
+    codeDigits,
+    codeField,
+    code,
+    isValidCode,
+    focusCodeField,
+    handleCodeInputCapture
+} = useOtpPinInput({
+    active: showCodeStep,
+    length: codeLength,
+    locale,
+    error: codeError,
+    digitLabel: (index, total) => t('auth.login.codeDigitAria', { index, total }),
+    digitTestIdPrefix: 'login-code-digit'
 });
 
 function focusField(field: { inputRef?: HTMLInputElement } | null) {
@@ -423,6 +450,7 @@ const displayError = computed(() => error.value || landingError.value);
  * a refresh does not repeat the message. Keep `redirect` intact for login.
  */
 onMounted(() => {
+    scheduleFormLoginDraftExpiry();
     if (route.query.sso_error === undefined && !route.query.session_expired) return;
 
     landingError.value = route.query.session_expired
@@ -434,6 +462,10 @@ onMounted(() => {
         session_expired: _sessionExpired,
         ...rest
     } = route.query;
+    if (_ssoError !== undefined && !rest.redirect) {
+        const returnPath = currentFormLoginDraftReturn();
+        if (returnPath) rest.redirect = returnPath;
+    }
     void router.replace({ query: rest, hash: route.hash });
 });
 
@@ -507,6 +539,14 @@ function citizenReturnPath(): string {
     const soft = softReturnPath(applicationsPath.value);
     return safeLocalAuthReturnPath(queryValue('redirect') || soft, soft);
 }
+
+const formDraftReturn = computed(() => {
+    const target = safeLocalAuthReturnPath(queryValue('redirect'));
+    const [, search] = target.split('?');
+    return 'redirect' in headerLoginQuery(target) && new URLSearchParams(search?.split('#')[0]).has(FORM_LOGIN_DRAFT_QUERY)
+        ? target
+        : undefined;
+});
 
 const logoutFailed = ref(false);
 const signedInAddress = computed(() => accountLoginAddress(user.value));
@@ -583,11 +623,11 @@ async function handleRequestCode() {
  * Verify entered code
  */
 async function handleVerifyCode() {
-    if (!codeSentEmail.value) return;
+    if (!codeSentEmail.value || loading.value) return;
     codeError.value = null;
     if (!isValidCode.value) {
-        codeError.value = t('auth.login.codeRequired');
-        focusField(codeField.value);
+        codeError.value = t(manualDemo?.requiredKey ?? 'auth.login.codeRequired');
+        focusCodeField();
         return;
     }
 
@@ -600,10 +640,12 @@ async function handleVerifyCode() {
         await leaveAfterLogin(targetAfterSignIn());
     } else {
         signingIn.value = false;
-        codeInput.value = '';
+        codeDigits.value = [];
         if (citizenHost && result.refusedOnHost) {
             email.value = '';
             focusField(emailField.value);
+        } else if (!result.refusedOnHost) {
+            focusCodeField();
         }
     }
 }
@@ -652,7 +694,7 @@ function handleReset() {
     resetFlow();
     landingError.value = null;
     codeError.value = null;
-    codeInput.value = '';
+    codeDigits.value = [];
 }
 
 /**
@@ -660,11 +702,12 @@ function handleReset() {
  */
 async function handleResend() {
     if (!codeSentEmail.value) return;
-    codeInput.value = '';
+    codeDigits.value = [];
     codeError.value = null;
     landingError.value = null;
     clearError();
     await login(codeSentEmail.value);
+    focusCodeField();
 }
 
 useHead({

@@ -6,6 +6,7 @@
  *
  * Proxies to Drupal JSON:API with session cookie forwarding.
  */
+import { withSingleJurisdictionQuery } from '../../utils/single-jurisdiction-query';
 import { setPrivateNoStore } from '../../utils/request-security';
 
 const FORM_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -171,9 +172,11 @@ export default defineEventHandler(async (event) => {
                 data: { code: 'errors.citizen.loadFailed' }
             });
         }
-        const profilePath = formId
-            ? `/api/citizen/applicant-profile?form=${encodeURIComponent(formId)}`
-            : '/api/citizen/applicant-profile';
+        const profilePath = withSingleJurisdictionQuery(
+            event,
+            '/api/citizen/applicant-profile',
+            new URLSearchParams(formId ? { form: formId } : {})
+        );
 
         const [profileResponse, applicationsPayload] = await Promise.all([
             drupalSessionRequest(event, profilePath, {
@@ -182,7 +185,7 @@ export default defineEventHandler(async (event) => {
                     cookieHeader
                 })
             }),
-            drupalSessionRequest(event, '/api/citizen/applications', {
+            drupalSessionRequest(event, withSingleJurisdictionQuery(event, '/api/citizen/applications'), {
                 headers: buildDrupalRequestHeaders(event, { accept: 'application/json', cookieHeader })
             }).then(async (response) => {
                 if (!response.ok) {

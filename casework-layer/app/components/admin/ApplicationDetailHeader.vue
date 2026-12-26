@@ -110,6 +110,12 @@ defineExpose({ focusMoreActions });
     :breadcrumbs="breadcrumbs"
     data-testid="application-header-layout"
   >
+    <template
+      v-if="$slots.gutter"
+      #gutter
+    >
+      <slot name="gutter" />
+    </template>
     <template #title>
       <template v-if="application">
         <!-- The reference appears here on small screens because the layout hides the current breadcrumb. -->

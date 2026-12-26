@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { darkModePrimaryShade, generatePrimaryThemeCSS, lightModePrimaryShade, normalizeThemeColor } from '~/utils/public-theme';
+import { darkModePrimaryShade, generateJurisdictionThemeCSS, generatePrimaryThemeCSS, JURISDICTION_NEUTRALS, jurisdictionThemeTokens, lightModePrimaryShade, normalizeThemeColor } from '~/utils/public-theme';
+import { currentTheme } from '~/utils/theme/current';
+import { presets } from '~/utils/theme/engine/presets';
+import { offeredPresets } from '~/utils/theme/installation-theme';
+import { RAMP_SHADES } from '~/utils/theme/primary-rule';
+import { jurisdictionThemeContrast } from '~/utils/theme/theme-output';
+import { measureTheme, pluginOverrides } from '../theme/theme-contrast';
 
 // WCAG relative luminance and contrast, independent of the module under test.
 function luminance(hex: string): number {
@@ -24,6 +30,53 @@ function towardsBlack(hex: string, shade: string): string {
     return `#${[1, 3, 5].map(index => Math.round(Number.parseInt(hex.slice(index, index + 2), 16) * weight).toString(16).padStart(2, '0')).join('')}`;
 }
 const WHITE_LABEL = '#ffffff';
+
+describe('jurisdiction theme CSS', () => {
+    it('generates all secondary shades and uses the primary contrast rule against the active neutral surfaces', () => {
+        const color = '#3d7f4a';
+        const surfaces = jurisdictionThemeContrast(currentTheme);
+        const theme = { primary: color, secondary: color, neutral: 'stone' };
+        const css = generateJurisdictionThemeCSS(theme, surfaces);
+        for (const shade of RAMP_SHADES) {
+            expect(css).toContain(`--ui-color-secondary-${shade}:`);
+            expect(css).toContain(`\n--color-secondary-${shade}:`);
+        }
+        expect(css).toContain(`--ui-color-secondary-500: ${color};`);
+        const { light, dark } = jurisdictionThemeTokens(theme, surfaces);
+        for (const [mode, tokens, mix] of [['light', light, towardsBlack], ['dark', dark, towardsWhite]] as const) {
+            const secondary = tokens['--ui-secondary']!;
+            expect(secondary.replaceAll('secondary', 'primary')).toBe(tokens['--ui-primary']);
+            const shade = secondary.match(/-(\d+)\)/u)?.[1];
+            const accent = shade ? mix(color, shade) : secondary;
+            expect(contrast(accent, surfaces.stone![mode].label)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(accent, surfaces.stone![mode].background)).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it.each(JURISDICTION_NEUTRALS)('binds every neutral shade to the %s Tailwind palette', (neutral) => {
+        const css = generateJurisdictionThemeCSS({ neutral });
+        const palette = neutral === 'neutral' ? 'old-neutral' : neutral;
+        for (const shade of RAMP_SHADES) {
+            expect(css).toContain(`--ui-color-neutral-${shade}: var(--color-${palette}-${shade});`);
+        }
+    });
+
+    it.each([undefined, null, '', 'mauve', '#abcd', 'constructor', '__proto__', 'zinc); } </style><script>1</script>', { color: '#abd' }])(
+        'omits invalid or unsafe secondary and neutral values (%s)',
+        (value) => {
+            expect(generateJurisdictionThemeCSS({ secondary: 'unknown', neutral: value })).toBe('');
+            if (value !== 'mauve') {
+                expect(generateJurisdictionThemeCSS({ secondary: value })).toBe('');
+            }
+        }
+    );
+
+    it('keeps valid accents when the neutral value is invalid', () => {
+        const css = generateJurisdictionThemeCSS({ secondary: '#AbC', neutral: 'cobalt' });
+        expect(css).toContain('--ui-color-secondary-500: #aabbcc;');
+        expect(css).not.toContain('--ui-color-neutral-');
+    });
+});
 
 describe('public theme utils', () => {
     it('normalizes hex shorthand and Tailwind palette names', () => {
@@ -73,6 +126,65 @@ describe('public theme utils', () => {
         expect(css).toContain('html:root {');
         expect(css).toContain('--ui-primary: #3d7f4a;');
         expect(contrast(towardsWhite('#3d7f4a', '400'), DARK_LABEL)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('keeps a very dark tenant colour (#202020) in light mode and lifts it to >= 3:1 background and >= 4.5:1 label contrast in dark mode', () => {
+        const darkColor = '#202020';
+        expect(contrast(darkColor, DARK_LABEL)).toBeLessThan(3);
+
+        // Light mode: already high contrast against white; keep as entered.
+        expect(lightModePrimaryShade(darkColor)).toBe('500');
+        expect(contrast(darkColor, WHITE_LABEL)).toBeGreaterThanOrEqual(4.5);
+
+        // Dark mode: lift to a lighter shade so solid primary buttons stand out from the dark background.
+        const darkShade = darkModePrimaryShade(darkColor);
+        expect(Number(darkShade)).toBeLessThan(500);
+        const liftedHex = towardsWhite(darkColor, darkShade);
+        expect(contrast(liftedHex, DARK_LABEL)).toBeGreaterThanOrEqual(4.5);
+        // Also distinct on dark elevated surfaces (slate-800).
+        expect(contrast(liftedHex, '#1e293b')).toBeGreaterThanOrEqual(3);
+
+        const css = generatePrimaryThemeCSS(darkColor);
+        expect(css).toMatch(/html:root \{[^}]*--ui-primary: #202020;\n\}/u);
+        expect(css).toContain(`html.dark:root {\n--ui-primary: var(--ui-color-primary-${darkShade});\n}`);
+
+        // Verify through the full theme contrast harness in both modes.
+        const measured = measureTheme(currentTheme, pluginOverrides(css));
+        for (const mode of ['light', 'dark'] as const) {
+            expect(measured.find(result => result.mode === mode && result.pair === 'label')?.ratio).toBeGreaterThanOrEqual(4.5);
+            expect(measured.find(result => result.mode === mode && result.pair === 'focus')?.ratio).toBeGreaterThanOrEqual(3);
+        }
+
+        // Verify with jurisdictionThemeContrast for the installation default and every selectable neutral palette.
+        const surfaces = jurisdictionThemeContrast(currentTheme);
+        for (const neutral of [undefined, ...JURISDICTION_NEUTRALS] as const) {
+            const { light, dark } = jurisdictionThemeTokens({ primary: darkColor, neutral }, surfaces);
+            const active = surfaces[neutral ?? 'installation']!;
+            expect(light['--ui-primary']).toBe(darkColor);
+            expect(contrast(darkColor, active.light.label)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(darkColor, active.light.background)).toBeGreaterThanOrEqual(3);
+
+            const shade = dark['--ui-primary']!.match(/-(\d+)\)/u)?.[1];
+            expect(shade, `dark shade for neutral=${String(neutral)}`).toBeDefined();
+            const resolvedDark = towardsWhite(darkColor, shade!);
+            expect(contrast(resolvedDark, active.dark.label)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(resolvedDark, active.dark.background)).toBeGreaterThanOrEqual(3);
+        }
+
+        // Verify across every offered installation theme preset too.
+        for (const presetId of offeredPresets()) {
+            const preset = presets.find(entry => entry.id === presetId)!;
+            const presetSurfaces = jurisdictionThemeContrast(preset.doc);
+            const { light, dark } = jurisdictionThemeTokens({ primary: darkColor }, presetSurfaces);
+            const active = presetSurfaces.installation!;
+            expect(light['--ui-primary'], `preset=${presetId} light`).toBe(darkColor);
+            expect(contrast(darkColor, active.light.background), `preset=${presetId} light bg`).toBeGreaterThanOrEqual(3);
+            const shade = dark['--ui-primary']!.match(/-(\d+)\)/u)?.[1];
+            expect(shade, `preset=${presetId} dark shade`).toBeDefined();
+            const resolvedDark = towardsWhite(darkColor, shade!);
+            expect(contrast(resolvedDark, active.dark.label), `preset=${presetId} dark label`).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(resolvedDark, active.dark.background), `preset=${presetId} dark bg`).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it('keeps the default colour in dark mode, it already reaches 4.5:1', () => {

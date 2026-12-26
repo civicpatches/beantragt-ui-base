@@ -27,7 +27,7 @@ async function load() {
     clear();
     error.value = '';
     loading.value = false;
-    if (!fileUrl || !mime || mime === 'image/tiff') return;
+    if (!fileUrl || !mime || mime === 'image/tiff' || mime === 'application/xml') return;
     loading.value = true;
     try {
         const { blob, filename } = await fetchStaffFile(fileUrl, withWorkspaceQuery(), originalName || '');

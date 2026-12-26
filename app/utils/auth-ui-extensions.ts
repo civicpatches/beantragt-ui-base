@@ -14,4 +14,14 @@ export const accountMenuExtensionKey: InjectionKey<(context: AccountMenuContext)
     busy: Readonly<Ref<boolean>>
 }> = Symbol('accountMenuExtension');
 
-export const loginCodeHintKey: InjectionKey<string> = Symbol('loginCodeHint');
+export const demoLoginHintsKey: InjectionKey<{
+    descriptionKey: string
+    manual?: {
+        code: string
+        titleKey: string
+        hintKey: string
+        instructionsKey: string
+        readyKey: string
+        requiredKey: string
+    }
+}> = Symbol('demoLoginHints');

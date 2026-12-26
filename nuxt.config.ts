@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { addTemplate } from 'nuxt/kit';
 import type { Nuxt } from 'nuxt/schema';
 import { resolveInstallationTheme, THEME_SETTING } from './app/utils/theme/installation-theme';
-import { platformPrimaryCSS, PRODUCT_FONT_WEIGHTS, themeOutput } from './app/utils/theme/theme-output';
+import { jurisdictionNeutralPaletteCSS, jurisdictionThemeContrast, platformPrimaryCSS, PRODUCT_FONT_WEIGHTS, themeOutput } from './app/utils/theme/theme-output';
 import { parseTailwindThemeDefaults, STAFF_THEMES_TEMPLATE, staffPreviewThemes, staffThemesTemplate } from './app/utils/theme/staff-theme-preview';
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -50,7 +50,7 @@ function installationThemeModule(_options: unknown, nuxt: Nuxt) {
         write: true,
         // On the development server the personal theme mock's configs are a source too (their component classes, e.g.
         // Sunset's `shadow-primary/30`). Production builds exclude those configs.
-        getContents: () => `@source "./beantragt-theme.config.ts";\n${nuxt.options.dev ? `@source "./${STAFF_THEMES_TEMPLATE}";\n` : ''}\n${installationThemeOutput.css}\n`
+        getContents: () => `@source "./beantragt-theme.config.ts";\n${nuxt.options.dev ? `@source "./${STAFF_THEMES_TEMPLATE}";\n` : ''}\n${jurisdictionNeutralPaletteCSS()}\n${installationThemeOutput.css}\n`
     });
     // The personal theme mock: the offered presets on the development server only; every build gets an empty list.
     addTemplate({
@@ -259,8 +259,7 @@ export default defineNuxtConfig({
             // so the engine's regular token selectors keep their native specificity in dev and production.
             style: [{ id: 'beantragt-primary-theme', tagPosition: 'bodyClose', innerHTML: platformPrimaryCSS(installationTheme.doc) }],
             link: [
-                { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
-                { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+                { key: 'beantragt-favicon', rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
                 { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' }
             ]
         }
@@ -287,8 +286,10 @@ export default defineNuxtConfig({
         ssoBundidHealthUrl: '',
         public: {
             uiMode: 'citizen' as 'citizen' | 'all',
+            jurisdictionThemeContrast: jurisdictionThemeContrast(installationTheme.doc),
             apiBase: process.env.NUXT_PUBLIC_API_BASE || devUiPublicUrl,
             defaultWorkspace: '',
+            singleJurisdiction: '',
             // Operator-controlled MapLibre styles. The legacy value remains a
             // fallback for existing deployments. Keep all values empty to
             // disable the optional picker without affecting address input.
@@ -500,6 +501,14 @@ export default css;`;
                     pageAlias(formPage, { name: 'workspace-public-form', path: '/:workspace/form/:id' }),
                     pageAlias(formPage, { name: 'workspace-organisation-public-form', path: '/:workspace/:organisation/form/:id' })
                 );
+            }
+
+            const contentPage = findPageByFile(pages as NuxtPage[], '/pages/[workspace]/pages/[page].vue');
+            if (contentPage) {
+                pages.push(pageAlias(contentPage, {
+                    name: 'single-jurisdiction-content',
+                    path: '/pages/:page'
+                }));
             }
 
             const startPage = findPageByFile(pages as NuxtPage[], '/pages/start.vue');

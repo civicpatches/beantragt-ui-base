@@ -242,6 +242,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import type { TimelineEntry } from '~/components/StatusTimeline.vue';
 import type { Comment } from '~/types/application-comments';
@@ -259,7 +260,8 @@ definePageMeta({
 
 const { t, locale } = useI18n();
 const route = useRoute();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const applicationsPath = computed(() => publicApplicationsPath(publicWorkspace.value));
 const statusLookupPath = computed(() => application.value?.referenceNumber
     ? publicStatusLookupPath({

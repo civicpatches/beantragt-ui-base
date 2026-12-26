@@ -5,13 +5,21 @@
  *              forwarded by the proxy only for 4xx validation responses.
  *  - `detail`  Backend-authored, already-localized validation message.
  *
- * The proxy shapes errors as `{ statusCode, data: { code, detail?, field? } }`;
- * `$fetch` surfaces that as `error.data`. We never read raw `message`.
+ * The proxy exposes `{ statusCode, data: { code, detail?, field? } }` in its
+ * response body. `$fetch` adds the body as `error.data`.
  */
 export interface SettingsErrorInfo {
     status: number | null
     field: string | null
+    code: string | null
     detail: string | null
+}
+
+interface SettingsErrorPayload {
+    statusCode?: number
+    field?: unknown
+    detail?: unknown
+    code?: unknown
 }
 
 export function parseSettingsError(e: unknown): SettingsErrorInfo {
@@ -19,18 +27,19 @@ export function parseSettingsError(e: unknown): SettingsErrorInfo {
         statusCode?: number
         status?: number
         response?: { status?: number }
-        data?: { statusCode?: number, field?: unknown, detail?: unknown }
+        data?: SettingsErrorPayload & { data?: SettingsErrorPayload }
     };
-    const data = err.data;
+    const data = err.data?.data ?? err.data;
     const status = err.statusCode
       ?? err.status
       ?? err.response?.status
-      ?? data?.statusCode
+      ?? err.data?.statusCode
       ?? null;
 
     return {
         status: typeof status === 'number' ? status : null,
-        field: data && typeof data.field === 'string' ? data.field : null,
+        field: typeof data?.field === 'string' ? data.field : null,
+        code: typeof data?.code === 'string' ? data.code : null,
         detail: data && typeof data.detail === 'string' ? data.detail : null
     };
 }

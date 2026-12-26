@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 /**
  * Application Status Tracking Page
@@ -25,20 +26,16 @@ definePageMeta({
 
 const { t } = useI18n();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const schemaId = route.params.id as string;
 const statusToken = route.params.applicationId as string;
-const routePublicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const routePublicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 
-function routeParam(value: string | string[] | undefined): string | undefined {
-    return Array.isArray(value) ? value[0] : value;
-}
-
-const routeJurisdictionSlug = routeParam(route.params.workspace as string | string[] | undefined);
-const routeOrganisationSlug = routeParam(route.params.organisation as string | string[] | undefined);
+const routeJurisdictionSlug = routePublicWorkspace.value.jurisdictionSlug ?? undefined;
+const routeOrganisationSlug = routePublicWorkspace.value.organisationSlug ?? undefined;
 const formPath = computed(() => publicFormPath({
-    id: schemaId,
-    jurisdictionSlug: routeJurisdictionSlug,
-    organisationSlug: routeOrganisationSlug
+    ...routePublicWorkspace.value,
+    id: schemaId
 }));
 const homePath = computed(() => publicHomePath(routePublicWorkspace.value));
 

@@ -79,9 +79,9 @@ export interface AdminApplicationWorkflowReview {
 }
 
 /** Counts are positive and include only events this staff member may open. */
-export type AdminApplicationEventKind = 'transfer' | 'scan' | 'release' | 'message' | 'documents' | 'reply' | 'assigned';
+export type AdminApplicationEventKind = 'transfer' | 'scan' | 'release' | 'message' | 'documents' | 'reply' | 'assigned' | 'agent';
 export type AdminApplicationEventCounts = Partial<Record<AdminApplicationEventKind, number>>;
-export type AdminApplicationSinceSeenKind = Exclude<AdminApplicationEventKind, 'transfer' | 'release'>;
+export type AdminApplicationSinceSeenKind = Exclude<AdminApplicationEventKind, 'transfer' | 'release' | 'agent'>;
 
 /** The visit snapshot retains since-seen labels; state kinds reflect the latest response. */
 export interface AdminApplicationEvents {

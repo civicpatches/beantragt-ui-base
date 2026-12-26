@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import AppCard from '~/components/app/Card.vue';
 import type { TimelineEntry } from '~/components/StatusTimeline.vue';
@@ -10,7 +11,8 @@ definePageMeta({
 
 const { t, locale } = useI18n();
 const route = useRoute();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const applicationsPath = computed(() => publicApplicationsPath(publicWorkspace.value));
 // From the header's shared session probe; no request of this page.
 const { authenticated, isStaff } = useAuth();

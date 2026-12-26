@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 /**
  * The municipality's logo or, without one, its crest and name.
  *
@@ -40,7 +41,8 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n();
 const route = useRoute();
-const workspace = computed(() => props.workspace || publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const workspace = computed(() => props.workspace || publicWorkspaceFromRoute(route, singleJurisdiction));
 const { config: publicConfig } = usePublicJurisdictionConfig(computed(() => workspace.value.jurisdictionSlug));
 const publicBrand = computed(() => getPublicWorkspaceBrand(workspace.value));
 const runtimeJurisdictionName = computed(() => publicJurisdictionName(publicConfig.value));

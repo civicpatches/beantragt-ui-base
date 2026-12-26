@@ -7,6 +7,7 @@ export const APPLICATION_MESSAGE_COMPOSER = 'application-message-composer';
 export const APPLICATION_EVENTS: ReadonlyArray<{ kind: AdminApplicationEventKind, icon: string, sectionId: string, color: 'error' | 'warning' | 'neutral' }> = [
     { kind: 'transfer', color: 'error', icon: 'i-lucide-send', sectionId: 'application-transfers' },
     { kind: 'scan', color: 'warning', icon: 'i-lucide-scan-search', sectionId: 'application-attachments' },
+    { kind: 'agent', color: 'warning', icon: 'i-lucide-sparkles', sectionId: 'application-agent-findings' },
     { kind: 'release', color: 'warning', icon: 'i-lucide-stamp', sectionId: 'docgen-panel' },
     { kind: 'message', color: 'neutral', icon: 'i-lucide-message-circle', sectionId: 'application-messages' },
     { kind: 'documents', color: 'neutral', icon: 'i-lucide-paperclip', sectionId: 'application-nachreichung' },
@@ -62,15 +63,25 @@ export function normalizeApplicationEventSnapshot(value: unknown): AdminApplicat
         newMessageIds: [], ...(source.newEventIds ? { newEventIds: {} } : {}), ...(source.seenTokens ? { seenTokens: {} } : {})
     };
     const record = (candidate: unknown): Record<string, unknown> => candidate && typeof candidate === 'object' && !Array.isArray(candidate) ? candidate as Record<string, unknown> : {};
-    const boundedStrings = (candidate: unknown, expression: RegExp): string[] => Array.isArray(candidate)
-        ? [...new Set(candidate.slice(0, 10000).filter((id): id is string => typeof id === 'string' && expression.test(id)))]
+    const boundedStrings = (candidate: unknown, expression: RegExp, normalize?: (id: string) => string): string[] => Array.isArray(candidate)
+        ? [...new Set(candidate.slice(0, 10000)
+            .filter((id): id is string => typeof id === 'string' && expression.test(id))
+            .map(id => normalize ? normalize(id) : id))]
         : [];
     const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+    const agentEventId = /^agent:[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$/;
     result.newMessageIds = boundedStrings(source.newMessageIds, uuid);
     for (const { kind } of APPLICATION_EVENTS) {
         const ids = record(source.newEventIds)[kind];
-        if (result.newEventIds && ids !== undefined) result.newEventIds[kind] = boundedStrings(ids, kind === 'assigned' ? /^assignment:[a-f0-9]{64}$/ : uuid);
-        if (kind === 'transfer' || kind === 'release') continue;
+        const eventIdPattern = kind === 'assigned'
+            ? /^assignment:[a-f0-9]{64}$/
+            : kind === 'agent'
+                ? agentEventId
+                : uuid;
+        if (result.newEventIds && ids !== undefined) {
+            result.newEventIds[kind] = boundedStrings(ids, eventIdPattern, kind === 'agent' ? id => id.toLowerCase() : undefined);
+        }
+        if (kind === 'transfer' || kind === 'release' || kind === 'agent') continue;
         for (const field of ['previousSeenAt', 'seenAt'] as const) {
             const time = record(source[field])[kind];
             if (time === null || (typeof time === 'number' && Number.isSafeInteger(time) && time >= 0)) result[field][kind] = time;

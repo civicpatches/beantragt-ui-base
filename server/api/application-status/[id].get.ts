@@ -50,6 +50,8 @@ export default defineEventHandler(async (event) => {
         });
     }
 
+    const config = useRuntimeConfig(event);
+    const singleJurisdiction = config.public?.singleJurisdiction;
     const query = getQuery(event);
     const schemaIdInput = typeof query.schemaId === 'string' ? query.schemaId : '';
     const schemaId = validateUuid(schemaIdInput, 'schemaId');
@@ -58,7 +60,8 @@ export default defineEventHandler(async (event) => {
     const jurisdiction = readSlug(query.jurisdiction);
     const organisation = readSlug(query.organisation);
     if (
-        (hasJurisdictionInput && !jurisdiction)
+        (singleJurisdiction && jurisdiction !== singleJurisdiction)
+        || (hasJurisdictionInput && !jurisdiction)
         || (hasOrganisationInput && !organisation)
         || (hasOrganisationInput && !jurisdiction)
     ) {
@@ -73,7 +76,6 @@ export default defineEventHandler(async (event) => {
     if (organisation) params.set('organisation', organisation);
 
     try {
-        const config = useRuntimeConfig();
         const apiBase = config.apiBase;
         if (!apiBase) {
             throw createSafeError({

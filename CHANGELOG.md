@@ -2,6 +2,126 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.20.2 (2026-12-26)
+
+Maintenance release without changes to this component.
+
+## 0.20.1 (2026-12-26)
+
+### Bug Fixes
+
+* **casework:** stop promising that the status note reaches the applicant
+* **forms:** count only the applications of the listed forms in the foot line
+
+## 0.20.0 (2026-12-20)
+
+### Features
+
+* **casework:** make event navigation configurable per municipality
+* **events:** align rail icons with form markers while scrolling
+
+### Bug Fixes
+
+* **events:** enlarge direction arrows and improve rail contrast
+* **events:** extend the paired marker pulse to three seconds
+* **events:** open the matching section when an application event fails to load
+* **theme:** apply jurisdiction primary colour consistently in admin and clear SSR fallback
+* **ui:** correct the cursor of the application event rail
+* **ui:** repair event rail arrows
+
+## 0.19.6 (2026-12-18)
+
+### Bug Fixes
+
+* **forms:** show schema file import option on new form page
+
+## 0.19.5 (2026-12-18)
+
+Maintenance release without changes to this component.
+
+## 0.19.4 (2026-12-17)
+
+### Bug Fixes
+
+* **casework:** restore the sticky application event rail with a compact menu fallback
+* **table:** unify application event markers with overflow menu
+* **ui:** apply UX review fixes and widen reference column
+
+## 0.19.3 (2026-12-17)
+
+Maintenance release without changes to this component.
+
+## 0.19.2 (2026-12-17)
+
+Maintenance release without changes to this component.
+
+## 0.19.1 (2026-12-15)
+
+Maintenance release without changes to this component.
+
+## 0.19.0 (2026-12-15)
+
+Maintenance release without changes to this component.
+
+## 0.18.0 (2026-12-15)
+
+### Features
+
+* **forms:** import WAIMEA, XSD and FormCycle XML form schemas as drafts
+
+### Bug Fixes
+
+* **auth:** restore localized UPinInput OTP step and separate manual demo block
+
+## 0.17.0 (2026-12-12)
+
+The version number follows the joint release; this release adds no new features to the open edition.
+
+### Bug Fixes
+
+* align assistant field eligibility and clear obsolete form data
+* enforce schema number input and validate citizen fields on blur
+* minimize citizen form data in assistant tool results
+* preserve numeric edits and share live schema validation across forms
+* remediate vulnerable UI dependencies
+
+### Refactoring
+
+* share partial form rendering and submission validation
+
+## 0.16.0 (2026-12-11)
+
+### Features
+
+* **auth:** hide built-in demo personas per instance and map shared demo account erasure refusal
+* **routing:** single-jurisdiction mode with slugless citizen and admin addresses
+
+## 0.15.0 (2026-12-10)
+
+### Features
+
+* add a sidebar to public forms
+* restore form entries after sign-in
+
+### Bug Fixes
+
+* correct form sign-in draft recovery
+
+## 0.14.0 (2026-12-10)
+
+### Features
+
+* add jurisdiction font and favicon settings
+* apply jurisdiction accent and neutral colors
+
+### Bug Fixes
+
+* harden jurisdiction font proxy and preview
+
+## 0.13.7 (2026-12-10)
+
+Maintenance release without changes to this component.
+
 ## 0.13.6 (2026-12-09)
 
 Maintenance release without changes to this component.

@@ -1,3 +1,7 @@
+import type { EventRailMode } from '~/composables/useEventRailMode';
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
+import { publicWorkspaceFromKey, publicWorkspaceFromRoute, publicWorkspaceKey, publicWorkspacePath } from '~/utils/public-form-path';
+
 export type AdminWorkspaceType = 'jurisdiction' | 'organisation';
 
 export interface AdminWorkspace {
@@ -18,7 +22,10 @@ export interface AdminWorkspace {
     organisationLabel: string | null
     parentId: string | null
     parentLabel: string | null
+    eventRailMode?: EventRailMode
     canCreateFormSchema?: boolean
+    /** Whether the casework agent is installed on this instance; an older backend does not say, which counts as no. */
+    agentAvailable?: boolean
 }
 
 interface AdminWorkspacesResponse {
@@ -59,23 +66,9 @@ function adminPathFromRoutePath(path: string): string | null {
     return match[1] || '/admin';
 }
 
-function workspaceKeyFromRoute(path: string): string | null {
-    if (path === '/admin' || path.startsWith('/admin/')) return null;
-    // The optional org segment must not swallow the `/admin` section marker,
-    // otherwise `/<jur>/admin` parses as jur=<jur>, org="admin" and resolution
-    // falls back to the first jurisdiction.
-    const match = path.match(/^\/([a-z0-9-]+)(?:\/(?!admin(?:\/|$))([a-z0-9-]+))?(?:\/admin(?:\/.*)?|$)/u);
-    if (!match) return null;
-    return normalizeWorkspaceKey(match[2] ? `${match[1]}/${match[2]}` : match[1]);
-}
-
-function workspacePathFromKey(key: string | null): string | null {
-    const normalized = normalizeWorkspaceKey(key);
-    return normalized ? `/${normalized}` : null;
-}
-
 export function useWorkspaceContext() {
     const route = useRoute();
+    const singleJurisdiction = useSingleJurisdiction();
     const router = useRouter();
     const { authenticated, user } = useAuth();
     const workspaces = useState<AdminWorkspace[]>('admin-workspaces', () => []);
@@ -88,11 +81,13 @@ export function useWorkspaceContext() {
         path: '/'
     });
 
-    const routeWorkspaceKey = computed(() => workspaceKeyFromRoute(route.path));
+    const routeWorkspaceKey = computed(() => adminPathFromRoutePath(route.path)
+        ? publicWorkspaceKey(publicWorkspaceFromRoute(route, singleJurisdiction, true))
+        : null);
     const queryWorkspaceKey = computed(() => {
         const jurisdiction = normalizeWorkspaceSlug(route.query.jurisdiction);
         const organisation = normalizeWorkspaceSlug(route.query.organisation || route.query.organization || route.query.org);
-        if (!jurisdiction) return null;
+        if (!jurisdiction || (singleJurisdiction && jurisdiction !== singleJurisdiction)) return null;
         return organisation ? `${jurisdiction}/${organisation}` : jurisdiction;
     });
     const selectedWorkspaceKey = computed(() =>
@@ -160,15 +155,19 @@ export function useWorkspaceContext() {
         return next;
     }
 
+    function workspacePrefix(workspace: AdminWorkspace) {
+        return singleJurisdiction ? publicWorkspacePath({ ...workspace, singleJurisdiction }) : workspace.path;
+    }
+
     function workspaceRoute(path: string, workspace: AdminWorkspace | null = currentWorkspace.value) {
         const adminPath = adminPathFromRoutePath(path) || path;
         if (!workspace || !adminPath.startsWith('/admin')) {
-            const workspacePath = workspacePathFromKey(selectedWorkspaceKey.value);
+            const workspacePath = publicWorkspacePath({ ...publicWorkspaceFromKey(selectedWorkspaceKey.value), singleJurisdiction });
             return { path: workspacePath && adminPath.startsWith('/admin') ? `${workspacePath}${adminPath}` : adminPath };
         }
 
         return {
-            path: `${workspace.path}${adminPath}`
+            path: `${workspacePrefix(workspace)}${adminPath}`
         };
     }
 
@@ -179,7 +178,7 @@ export function useWorkspaceContext() {
 
         const adminPath = adminPathFromRoutePath(route.path) || '/admin';
         const navigationFailure = await router.push({
-            path: `${workspace.path}${adminPath}`
+            path: `${workspacePrefix(workspace)}${adminPath}`
         });
         if (!navigationFailure) {
             persistedKey.value = workspace.key;
@@ -199,7 +198,7 @@ export function useWorkspaceContext() {
 
         persistedKey.value = currentWorkspace.value.key;
         await router.replace({
-            path: `${currentWorkspace.value.path}${adminPath}`
+            path: `${workspacePrefix(currentWorkspace.value)}${adminPath}`
         });
     }
 
@@ -218,10 +217,13 @@ export function useWorkspaceContext() {
         loadError.value = null;
         try {
             const response = await $fetch<AdminWorkspacesResponse>('/api/admin/jurisdictions');
-            workspaces.value = response.workspaces || [
+            const available = response.workspaces || [
                 ...(response.jurisdictions || []),
                 ...(response.organisations || [])
             ];
+            workspaces.value = singleJurisdiction
+                ? available.filter(workspace => workspace.jurisdictionSlug === singleJurisdiction)
+                : available;
             if (options.preferredWorkspaceKey && workspaces.value.some(workspace => workspace.key === options.preferredWorkspaceKey)) {
                 persistedKey.value = options.preferredWorkspaceKey;
             }

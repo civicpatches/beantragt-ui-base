@@ -8,21 +8,25 @@ interface Target {
     id: string
     element: HTMLElement
     visible: boolean
+    angle?: number
+    direction: 'up' | 'right' | 'down'
 }
 interface Options {
     root: Ref<HTMLElement | null>
+    dynamicRail?: Ref<boolean>
     counts: Ref<AdminApplicationEventCounts>
     snapshot: Ref<AdminApplicationEvents | null>
     scope: Ref<string | null | undefined>
     acknowledge: (kind: AdminApplicationEventKind, id: string) => Promise<boolean>
 }
-const stateKind = (kind: AdminApplicationEventKind) => kind === 'transfer' || kind === 'release' || kind === 'scan';
+const stateKind = (kind: AdminApplicationEventKind) => kind === 'transfer' || kind === 'release' || kind === 'scan' || kind === 'agent';
 
 /** One registry for exact event elements, visibility, focus and per-element reading receipts. */
 export function useApplicationEventTargets(options: Options) {
     const targets = shallowRef<Target[]>([]);
+    const offsets = shallowRef(new Map<string, number>());
     const seen = ref(new Set<string>());
-    const cursor = ref<Partial<Record<AdminApplicationEventKind, string>>>({});
+    const cursor = ref<Partial<Record<AdminApplicationEventKind, HTMLElement>>>({});
     const failed = new Set<string>();
     const reading = ref(new Set<string>());
     const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
@@ -30,6 +34,7 @@ export function useApplicationEventTargets(options: Options) {
     let generation = 0;
     let observer: IntersectionObserver | undefined;
     let mutations: MutationObserver | undefined;
+    let resize: ResizeObserver | undefined;
     let scrollRoot: HTMLElement | null = null;
     let frame = 0;
     function ids(kind: AdminApplicationEventKind) {
@@ -47,13 +52,15 @@ export function useApplicationEventTargets(options: Options) {
         const rect = scrollRoot?.getBoundingClientRect();
         return { top: Math.max(0, rect?.top ?? 0), bottom: Math.min(window.innerHeight, rect?.bottom ?? window.innerHeight) };
     }
-    function next(kind: AdminApplicationEventKind) {
-        const candidates = targets.value.filter(target => target.kind === kind && eligible(target));
+    function candidatesFor(kind: AdminApplicationEventKind) {
+        return targets.value.filter(target => target.kind === kind && eligible(target));
+    }
+    function next(kind: AdminApplicationEventKind, candidates = candidatesFor(kind)) {
         const outside = candidates.filter(target => !target.visible);
         const ordered = (outside.length ? outside : candidates).sort((a, b) => a.element.getBoundingClientRect().top - b.element.getBoundingClientRect().top);
         const last = stateKind(kind) ? cursor.value[kind] : undefined;
         if (last && ordered.length > 1) {
-            const current = ordered.findIndex(target => target.id === last);
+            const current = ordered.findIndex(target => target.element === last);
             if (current >= 0) return ordered[(current + 1) % ordered.length];
         }
         return ordered.find(target => target.element.getBoundingClientRect().top >= bounds().top) ?? ordered[0];
@@ -61,17 +68,23 @@ export function useApplicationEventTargets(options: Options) {
     const items = computed(() => registeredApplicationEvents().flatMap((event) => {
         const count = options.counts.value[event.kind] ?? 0;
         if (!count) return [];
-        const candidates = targets.value.filter(target => target.kind === event.kind && eligible(target));
+        const candidates = candidatesFor(event.kind);
         // A pending section load still has a pill. A fully read kind does not.
         if (!candidates.length && ids(event.kind).length && ids(event.kind).every(id => seen.value.has(key({ kind: event.kind, id }))) && [...reading.value].some(version => version.startsWith(`${event.kind}:`))) return [];
-        return [{ ...event, count: candidates.length || count }];
+        const target = next(event.kind, candidates);
+        return [{
+            ...event, count: candidates.length || count,
+            offset: offsets.value.get(event.kind),
+            angle: target?.angle,
+            direction: target?.direction
+        }];
     }));
     function clearTimer(element: HTMLElement) {
         clearTimeout(timers.get(element));
         timers.delete(element);
     }
     async function read(target: Target) {
-        if (stateKind(target.kind) || !eligible(target)) return;
+        if (stateKind(target.kind) || !eligible(target) || target.element.closest('[inert], [data-event-ready="false"]')) return;
         clearTimer(target.element);
         const version = key(target);
         const requestGeneration = generation;
@@ -97,14 +110,14 @@ export function useApplicationEventTargets(options: Options) {
         const previous = new Map(targets.value.map(target => [target.element, target]));
         const found: Target[] = [];
         for (const element of options.root.value.querySelectorAll<HTMLElement>('[data-event-target]')) {
-            if (element.closest('[data-event-ready="false"]')) continue;
+            if (element.closest('[inert], [data-event-ready="false"]')) continue;
             const value = element.dataset.eventTarget ?? '';
             const split = value.indexOf(':');
             const kind = value.slice(0, split) as AdminApplicationEventKind;
             const id = value.slice(split + 1);
             if (split < 1 || !APPLICATION_EVENTS.some(event => event.kind === kind) || !id) continue;
             const existing = previous.get(element);
-            const target = existing?.id === id && existing.kind === kind ? existing : { element, kind, id, visible: false };
+            const target: Target = existing?.id === id && existing.kind === kind ? existing : { element, kind, id, visible: false, direction: 'down' };
             found.push(target);
             if (target !== existing) {
                 clearTimer(element);
@@ -117,6 +130,10 @@ export function useApplicationEventTargets(options: Options) {
             clearTimer(target.element);
             observer.unobserve(target.element);
         }
+        const prunedCursor = Object.fromEntries(
+            Object.entries(cursor.value).filter(([kind, element]) => element && found.some(target => target.kind === kind && target.element === element))
+        ) as Partial<Record<AdminApplicationEventKind, HTMLElement>>;
+        if (Object.keys(prunedCursor).length !== Object.keys(cursor.value).length) cursor.value = prunedCursor;
         if (found.length !== targets.value.length || found.some((target, index) => target !== targets.value[index])) targets.value = found;
     }
     function onInteraction() {
@@ -124,8 +141,59 @@ export function useApplicationEventTargets(options: Options) {
         failed.clear();
         for (const target of targets.value) if (!timers.has(target.element)) schedule(target);
     }
+    function railOrigins() {
+        const root = options.root.value;
+        const rail = root?.querySelector<HTMLElement>('[data-event-rail]');
+        const bounds = rail?.getBoundingClientRect();
+        const origins = new Map<string, { x: number, y: number, offset: number, marker?: DOMRect }>();
+        const rows = [];
+        for (const slot of root?.querySelectorAll<HTMLElement>('[data-event-slot]') ?? []) {
+            const kind = slot.dataset.eventSlot as AdminApplicationEventKind;
+            // Align the two icons, independent of the arrow below the rail icon.
+            const icon = slot.querySelector('[data-event-icon]')?.getBoundingClientRect();
+            if (!kind || !icon?.height || slot.hasAttribute('inert')) continue;
+            const marker = root?.querySelector(`[data-section-event="${kind}"]`)?.getBoundingClientRect();
+            const origin = {
+                x: icon.left + icon.width / 2, y: icon.top + icon.height / 2, offset: 0,
+                marker: marker?.height ? marker : undefined
+            };
+            origins.set(kind, origin);
+            if (options.dynamicRail?.value === false || !rail || !bounds || rail.scrollHeight > rail.clientHeight) continue;
+            const anchor = origin.marker ?? next(kind)?.element.getBoundingClientRect();
+            const desired = anchor ? anchor.top + anchor.height / 2 : Infinity;
+            rows.push({ origin, desired, start: slot.offsetTop, height: slot.offsetHeight });
+        }
+        // Pack markers in form order at either edge. A short rail keeps its native scrollbar.
+        if (rail && bounds && rows.length) {
+            const gap = parseFloat(getComputedStyle(rail).rowGap) || 0;
+            const padding = parseFloat(getComputedStyle(rail).paddingTop) || 0;
+            let floor = bounds.top + padding;
+            let remaining = rows.reduce((sum, row) => sum + row.height + gap, -gap);
+            // Start with all pending events together. Let the stack travel with
+            // the scroll until each marker meets its section, including on short pages.
+            const scroller = scrollRoot ?? document.scrollingElement;
+            const distance = Math.max(0, scroller?.scrollTop ?? window.scrollY);
+            const range = scroller ? scroller.scrollHeight - scroller.clientHeight : 0;
+            const freeSpace = Math.max(0, bounds.height - 2 * padding - remaining);
+            const travel = range > 0 ? distance * Math.max(1, freeSpace / range) : distance;
+            const limit = Math.min(bounds.bottom - padding, floor + remaining + travel);
+            for (const row of rows.sort((a, b) => a.desired - b.desired)) {
+                const ceiling = limit - remaining;
+                const top = Math.min(ceiling, Math.max(floor, row.desired - row.height / 2));
+                row.origin.y = top + row.height / 2;
+                row.origin.offset = top - bounds.top - row.start;
+                floor = top + row.height + gap;
+                remaining -= row.height + gap;
+            }
+        }
+        return origins;
+    }
     function updateGeometry() {
         const viewport = bounds();
+        const origins = railOrigins();
+        if (origins.size !== offsets.value.size || [...origins].some(([kind, origin]) => offsets.value.get(kind) !== origin.offset)) {
+            offsets.value = new Map([...origins].map(([kind, origin]) => [kind, origin.offset]));
+        }
         let changed = false;
         for (const target of targets.value) {
             const rect = target.element.getBoundingClientRect();
@@ -137,6 +205,19 @@ export function useApplicationEventTargets(options: Options) {
                     top = Math.max(top, clip.top);
                     bottom = Math.min(bottom, clip.bottom);
                 }
+            }
+            // The section icon can be far above the row used for reading receipts.
+            const origin = origins.get(target.kind);
+            const anchor = origin?.marker ?? rect;
+            const y = origin?.y ?? viewport.top;
+            const direction = anchor.bottom < y ? 'up' : anchor.top > y ? 'down' : 'right';
+            const angle = origin
+                ? Math.atan2(anchor.top + anchor.height / 2 - y, anchor.left + anchor.width / 2 - origin.x) * 180 / Math.PI
+                : undefined;
+            if (target.direction !== direction || target.angle !== angle) {
+                target.angle = angle;
+                target.direction = direction;
+                changed = true;
             }
             const visible = rect.width > 0 && rect.height > 0 && bottom - top >= Math.min(48, rect.height);
             if (visible !== target.visible) {
@@ -153,6 +234,8 @@ export function useApplicationEventTargets(options: Options) {
             updateGeometry();
         });
     }
+    if (options.dynamicRail) watch(options.dynamicRail, onScroll, { flush: 'post' });
+    watch(() => items.value.map(item => item.kind).join(','), onScroll, { flush: 'post' });
     function onVisibility() {
         if (!document.hidden) updateGeometry();
         for (const target of targets.value) schedule(target);
@@ -162,7 +245,7 @@ export function useApplicationEventTargets(options: Options) {
         const target = next(kind);
         if (!target) return false;
         interacted = true;
-        cursor.value = { ...cursor.value, [kind]: target.id };
+        cursor.value = { ...cursor.value, [kind]: target.element };
         target.element.setAttribute('tabindex', '-1');
         target.element.focus({ preventScroll: true });
         // Scroll only as far as needed, so the case header stays in view when it can.
@@ -208,12 +291,18 @@ export function useApplicationEventTargets(options: Options) {
                 schedule(target);
             }
             targets.value = [...targets.value];
+            onScroll();
         }, { root: scrollRoot, threshold: [0, 0.1, 0.5, 1] });
-        mutations = new MutationObserver(() => {
+        mutations = new MutationObserver((records) => {
+            if (records.every(record => record.target instanceof Element && record.target.closest('[data-event-widget-container]'))) return;
             scan();
             onScroll();
         });
-        if (options.root.value) mutations.observe(options.root.value, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-event-target', 'data-event-ready'] });
+        if (options.root.value && typeof ResizeObserver !== 'undefined') {
+            resize = new ResizeObserver(onScroll);
+            resize.observe(options.root.value);
+        }
+        if (options.root.value) mutations.observe(options.root.value, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-event-target', 'data-event-ready', 'inert'] });
         scan();
         onScroll();
         window.addEventListener('resize', onScroll);
@@ -223,8 +312,10 @@ export function useApplicationEventTargets(options: Options) {
     });
     onScopeDispose(() => {
         generation++;
+        cursor.value = {};
         observer?.disconnect();
         mutations?.disconnect();
+        resize?.disconnect();
         cancelAnimationFrame(frame);
         for (const target of targets.value) clearTimer(target.element);
         for (const type of ['wheel', 'touchmove', 'keydown', 'pointerdown', 'click']) document.removeEventListener(type, onInteraction, true);

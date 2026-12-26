@@ -1,9 +1,9 @@
 import type { FormAddressGroup, FormAddressWidget, FormAttachmentAnalysisEgressPolicy, FormAttachmentAnalysisModelClass, FormAttachmentAnalysisProfile, FormAttachmentAnalysisRedaction, FormContextSource, FormContextSourceType, FormContextSourceUsage, FormField, FormFieldFormat, FormFieldPrivacy, FormFieldPrivacyKind, FormFieldSemantics, FormFieldType, FormFieldValidation, FormPrecheckAffects, FormPrecheckCriterion, FormPrecheckEvidence, FormPrecheckFactType, FormPrecheckLocalizedText, FormPrecheckReviewStatus, FormPrecheckSchema, FormSchema, FormSection } from '../types/form';
-import { FORM_ATTACHMENT_ANALYSIS_EGRESS_POLICIES, FORM_ATTACHMENT_ANALYSIS_MODEL_CLASSES, FORM_ATTACHMENT_ANALYSIS_REDACTION_MODES, FORM_CONTEXT_SOURCE_TYPES, FORM_CONTEXT_SOURCE_USAGES, FORM_FIELD_FORMATS, FORM_FIELD_PRIVACY_KINDS, FORM_FIELD_TYPES, FORM_PRECHECK_FACT_TYPES, FORM_PRECHECK_REVIEW_STATUSES, isFormAttachmentAnalysisModelClassAllowed } from '../types/form';
+import { FORM_ATTACHMENT_ANALYSIS_EGRESS_POLICIES, FORM_ATTACHMENT_ANALYSIS_MODEL_CLASSES, FORM_ATTACHMENT_ANALYSIS_REDACTION_MODES, FORM_CONTEXT_SOURCE_TYPES, FORM_CONTEXT_SOURCE_USAGES, FORM_FIELD_FORMATS, FORM_FIELD_PRIVACY_KINDS, FORM_FIELD_TYPES, FORM_PRECHECK_FACT_TYPES, FORM_PRECHECK_REVIEW_STATUSES, MAX_FORM_AGENT_INSTRUCTIONS_LENGTH, isFormAttachmentAnalysisModelClassAllowed } from '../types/form';
 import { normalizeFormAddressValue } from './form-address';
 import { numberFieldIds } from './attachment-result-schema';
 import { attachmentAnalysisPrompts } from './attachment-analysis-prompts';
-import { canonicalCurrencyAmount, currencyConstraintIssues, isCurrencyField } from './form-currency';
+import { AMBIGUOUS_AMOUNT, PLAIN_AMOUNT, canonicalCurrencyAmount, currencyConstraintIssues, finiteDecimalValue, isCurrencyField } from './form-currency';
 import { failsPublicValidationPattern, publicValidationPattern } from './public-validation-pattern';
 
 const FORM_FIELD_TYPE_SET = new Set<string>(FORM_FIELD_TYPES);
@@ -203,7 +203,7 @@ const PRECHECK_CONTEXT_SOURCE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-
 const PRECHECK_MACHINE_ID_PATTERN = /^[a-z][a-z0-9_]{0,99}$/u;
 
 export interface FormFieldValidationIssue {
-    code: 'required' | 'format' | 'pattern' | 'option' | 'minLength' | 'maxLength' | 'min' | 'max' | 'step' | 'number_format' | 'fileMaxCount' | 'fileMaxSize'
+    code: 'required' | 'format' | 'pattern' | 'option' | 'minLength' | 'maxLength' | 'min' | 'max' | 'step' | 'number_format' | 'number_ambiguous' | 'fileMaxCount' | 'fileMaxSize'
     value?: number
     format?: FormFieldFormat
 }
@@ -1361,7 +1361,7 @@ function normalizeFormContextSource(value: unknown): FormContextSource | undefin
         ...(placement ? { placement } : {}),
         ...(version ? { version } : {}),
         ...(changed !== undefined ? { changed } : {}),
-        enabledFor: normalizeContextSourceUsages(input.enabledFor) ?? ['editor'],
+        enabledFor: normalizeContextSourceUsages(input.enabledFor) ?? ['editor', 'citizen_assistant'],
         requiredCitation: input.requiredCitation === false ? false : true
     };
 }
@@ -1382,6 +1382,33 @@ function normalizeFormContextSources(value: unknown): FormContextSource[] | unde
     }
 
     return sources.length > 0 ? sources : undefined;
+}
+
+export function isForbiddenAgentInstructionsControlChar(char: string): boolean {
+    const code = char.codePointAt(0);
+    if (code === undefined) return false;
+    if (code === 0x7F) return true;
+    return code <= 0x1F && code !== 0x09 && code !== 0x0A && code !== 0x0D;
+}
+
+export function stripForbiddenAgentInstructionsControls(value: string): string {
+    let out = '';
+    for (const char of value) {
+        if (!isForbiddenAgentInstructionsControlChar(char)) {
+            out += char;
+        }
+    }
+    return out;
+}
+
+export function normalizeAgentInstructions(value: unknown): string | undefined {
+    if (typeof value !== 'string') return undefined;
+    const cleaned = stripForbiddenAgentInstructionsControls(value.replace(/\r\n?/gu, '\n')).trim();
+    if (!cleaned) return undefined;
+    const codePoints = [...cleaned];
+    return codePoints.length > MAX_FORM_AGENT_INSTRUCTIONS_LENGTH
+        ? codePoints.slice(0, MAX_FORM_AGENT_INSTRUCTIONS_LENGTH).join('')
+        : cleaned;
 }
 
 function normalizePrecheckText(value: unknown, maxLength = MAX_PRECHECK_TEXT_LENGTH): string | undefined {
@@ -2169,6 +2196,12 @@ export function normalizeFormSchema(schema: Partial<FormSchema>, options: Normal
     }
     normalized.i18n = normalizeI18nMap(schema.i18n, ['title', 'description']) as FormSchema['i18n'];
     normalized.contextSources = normalizeFormContextSources(schema.contextSources);
+    const normalizedAgentInstructions = normalizeAgentInstructions(schema.agentInstructions);
+    if (normalizedAgentInstructions !== undefined) {
+        normalized.agentInstructions = normalizedAgentInstructions;
+    } else {
+        delete normalized.agentInstructions;
+    }
     normalized.precheckSchema = normalizeFormPrecheckSchema(schema.precheckSchema);
     if (normalized.precheckSchema) {
         const fieldsById = new Map(
@@ -2358,11 +2391,34 @@ export function getLocalizedFormFieldChoiceItems(field: FormField, locale: strin
     });
 }
 
+/** A whole step starting at a fractional minimum still permits fractions. */
+export function isWholeNumberField(field: FormField): boolean {
+    const { step = 0, min = 0 } = field.validation ?? {};
+    return field.type === 'number' && !isCurrencyField(field)
+      && step > 0 && Number.isInteger(step) && Number.isInteger(min);
+}
+
+// Sign, separator and exponent placement belong to validation, never to the
+// edit filter. In particular, rejecting a separator can change the quantity.
+export function acceptsNumberEdit(field: FormField, value: string): boolean {
+    if (field.type !== 'number') return true;
+    return isCurrencyField(field) ? /^[0-9.,+eE٬€\s-]*$/u.test(value) : /^[0-9.,+eE٬-]*$/u.test(value);
+}
+
+/** Display numeric constraints without grouping or rounding small increments to zero. */
+export function localizedNumberConstraint(value: number, locale: string): string {
+    return value.toLocaleString(locale, { useGrouping: false, maximumSignificantDigits: 21 });
+}
+
 export function getFieldInputMode(field: FormField): string | undefined {
     if (field.type === 'email') return 'email';
     if (field.type === 'tel') return 'tel';
     if (field.format === 'url') return 'url';
-    if (field.type === 'number' || field.format === 'currency') return 'decimal';
+    // A numeric keypad may omit the minus key. Keep it available for signed counts.
+    if (field.type === 'number' || field.format === 'currency') {
+        if ((field.validation?.min ?? 0) < 0) return 'text';
+        return isWholeNumberField(field) ? 'numeric' : 'decimal';
+    }
     if (field.format === 'postal_code' || field.format === 'tax_id') return 'numeric';
     return undefined;
 }
@@ -2406,9 +2462,8 @@ export function getFieldAutocomplete(field: FormField): string | undefined {
  * carries the default pattern of its format; a form that set its own pattern
  * gets the generic format message instead.
  */
-export function fieldUsesDefaultFormatRule(field: Pick<FormField, 'format' | 'validation' | 'publishedPattern'>): boolean {
-    if (!field.format) return false;
-    const defaults = FIELD_FORMAT_DEFAULTS[field.format]?.validation;
+export function fieldUsesDefaultFormatRule(field: Pick<FormField, 'type' | 'format' | 'validation' | 'publishedPattern'>): boolean {
+    const defaults = field.format ? FIELD_FORMAT_DEFAULTS[field.format]?.validation : FIELD_TYPE_VALIDATION_DEFAULTS[field.type];
     if (!defaults?.pattern) return false;
     if (field.publishedPattern) return false;
     return field.validation?.pattern === defaults.pattern
@@ -2521,7 +2576,7 @@ export function validateFormFieldValue(field: FormField, value: unknown, { local
     const checksPublishedPattern = publishedPatterns && Boolean(field.publishedPattern);
     const validation = field.validation
       ?? (currency ? FIELD_FORMAT_DEFAULTS.currency.validation : undefined)
-      ?? (checksPublishedPattern ? {} : undefined);
+      ?? (checksPublishedPattern || field.type === 'number' ? {} : undefined);
     if (!validation) {
         return issues;
     }
@@ -2567,9 +2622,16 @@ export function validateFormFieldValue(field: FormField, value: unknown, { local
     }
 
     if (field.type === 'number') {
-        const numericValue = typeof value === 'number' ? value : Number(String(value).replace(',', '.'));
-
-        if (!Number.isFinite(numericValue)) {
+        // Plain numbers share Drupal's decimal notation and ambiguity rule with
+        // amounts, but do not accept grouping or a currency symbol.
+        const text = typeof value === 'string' ? value.trim() : '';
+        if (!isCurrencyField(field) && AMBIGUOUS_AMOUNT.test(text)) {
+            return [...issues, { code: 'number_ambiguous' }];
+        }
+        const numericValue = typeof value === 'number'
+            ? value
+            : PLAIN_AMOUNT.test(text) ? finiteDecimalValue(text.replace(',', '.')) : null;
+        if (numericValue === null || !Number.isFinite(numericValue)) {
             issues.push({ code: 'format', format: field.format });
             return issues;
         }

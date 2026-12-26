@@ -1,8 +1,8 @@
 import type { FormField, FormFieldValidation, FormSchema } from '../types/form';
 
 const GROUPED_AMOUNT = /^[+-]?[1-9]\d{0,2}(?:\.\d{3})+,\d+$/u;
-const PLAIN_AMOUNT = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/iu;
-const AMBIGUOUS_AMOUNT = /^[+-]?(?!0+[.,])\d{1,3}[.,]\d{3}$/u;
+export const PLAIN_AMOUNT = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/iu;
+export const AMBIGUOUS_AMOUNT = /^[+-]?(?!0+[.,])\d{1,3}[.,]\d{3}$/u;
 const ZERO = BigInt(0);
 const TEN = BigInt(10);
 
@@ -21,10 +21,15 @@ export function canonicalCurrencyAmount(value: unknown): string | number | null 
     if (!grouped && (!PLAIN_AMOUNT.test(amount) || AMBIGUOUS_AMOUNT.test(amount))) return null;
 
     const canonical = (grouped ? amount.replaceAll('.', '') : amount).replace(',', '.');
+    return finiteDecimalValue(canonical) === null ? null : canonical;
+}
+
+/** Never silently turn a nonzero amount or quantity into zero. */
+export function finiteDecimalValue(canonical: string): number | null {
     const numeric = Number(canonical);
     const [mantissa = ''] = canonical.split(/e/iu);
     if (!Number.isFinite(numeric) || (numeric === 0 && /[1-9]/u.test(mantissa))) return null;
-    return canonical;
+    return numeric;
 }
 
 export function withCanonicalCurrencyAmounts(schema: FormSchema, data: Record<string, unknown>): Record<string, unknown> {

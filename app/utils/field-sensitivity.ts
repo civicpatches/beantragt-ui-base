@@ -1,5 +1,5 @@
 import type { FormField } from '~/types/form';
-import { isHighRiskFormField, isSensitiveFlag } from '~/utils/form-schema';
+import { isHighRiskFormField, isPrecheckDialogueSafeField, isSensitiveFlag } from '~/utils/form-schema';
 
 /**
  * Data-minimisation for the assisted assistant flow (ADR-6 §4).
@@ -64,7 +64,7 @@ export function isSensitiveField(field: FormField): boolean {
     return false;
 }
 
-/** Placeholder returned to the LLM in place of a sensitive value. */
+/** A non-empty sentinel for request-local eligibility. The server masks it again. */
 export const REDACTED_VALUE = '[vom Bürger erfasst]';
 
 export interface AssistantAttachmentToolResult {
@@ -73,12 +73,10 @@ export interface AssistantAttachmentToolResult {
 }
 
 /**
- * Build the render_form_fields tool result: sensitive values are replaced with
- * a redaction marker and empty values are dropped entirely. This is only a
- * client-side second layer: the server masks every value to a filled marker
- * before anything reaches the model and uses the non-sensitive values only
- * request-locally for conditionalOn eligibility (
- * server/utils/assistant-form-value-mask.ts).
+ * The Nuxt proxy needs reviewed choices and two truthiness exceptions
+ * (zero and blank text). The server replaces even these with markers
+ * before model, history and usage accounting. Free input never leaves the
+ * form in a chat request. Omitting empty answers preserves false conditions.
  */
 export function buildToolResultValues(
     fields: FormField[],
@@ -88,7 +86,8 @@ export function buildToolResultValues(
     const out: Record<string, unknown> = {};
     for (const [id, value] of Object.entries(values)) {
         const field = byId.get(id);
-        if (field?.type === 'file') {
+        if (!field || field.computed) continue;
+        if (field.type === 'file') {
             const count = Array.isArray(value)
                 ? value.filter(item => Boolean(item) && typeof item === 'object' && !Array.isArray(item)).length
                 : 0;
@@ -98,9 +97,26 @@ export function buildToolResultValues(
             } satisfies AssistantAttachmentToolResult;
             continue;
         }
-        if (value === '' || value === null || value === undefined || value === false) continue;
+        if (value === null || value === undefined || value === false || value === '') continue;
+        // A non-empty blank string is truthy but unfilled. A fixed space
+        // preserves that distinction without forwarding the original input.
+        if (typeof value === 'string' && !value.trim()) {
+            if (fields.some(item => item.conditionalOn?.fieldId === id && typeof item.conditionalOn.value === 'boolean')) {
+                out[id] = ' ';
+            }
+            continue;
+        }
+        // A numeric zero is filled but falsy. Preserve this distinction only
+        // for the proxy's condition check. Its model-facing marker is filled.
+        if (value === 0 && fields.some(item => item.conditionalOn?.fieldId === id)) {
+            out[id] = 0;
+            continue;
+        }
         if (Array.isArray(value) && value.length === 0) continue;
-        out[id] = field && isSensitiveField(field) ? REDACTED_VALUE : value;
+        const reviewedChoice = typeof value === 'string' && field.options?.includes(value)
+          && !isSensitiveField(field) && isPrecheckDialogueSafeField(field)
+          && fields.some(item => item.conditionalOn?.fieldId === id && typeof item.conditionalOn.value === 'string');
+        out[id] = reviewedChoice ? value : REDACTED_VALUE;
     }
     return out;
 }

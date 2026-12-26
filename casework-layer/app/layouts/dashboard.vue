@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import type { DropdownMenuItem } from '@nuxt/ui';
 import {
     publicHomePath,
@@ -16,6 +17,7 @@ import { OPEN_DASHBOARD_WORKSPACE_SWITCHER } from '../utils/dashboard-workspace-
 import { httpLinkHref, productReleaseInfo } from '~/utils/source-link';
 
 const { t, locale, locales, setLocale } = useI18n();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 /**
  * The sidebar can be collapsed to its icon rail with the handle in the navbar.
@@ -102,13 +104,14 @@ const publicWorkspace = computed(() => {
     const workspace = currentWorkspace.value;
     if (workspace) {
         return {
+            singleJurisdiction,
             jurisdictionSlug: workspace.jurisdictionSlug,
             jurisdictionLabel: workspace.jurisdictionLabel,
             organisationSlug: workspace.organisationSlug,
             organisationLabel: workspace.organisationLabel
         };
     }
-    return publicWorkspaceFromKey(selectedWorkspaceKey.value);
+    return { ...publicWorkspaceFromKey(selectedWorkspaceKey.value), singleJurisdiction };
 });
 
 const homePath = computed(() => publicHomePath(publicWorkspace.value));
@@ -204,7 +207,8 @@ const navigation = computed(() => {
         routePath: route.path,
         workspaceRoute,
         isAdmin: isAdmin.value,
-        workspaceType: currentWorkspace.value?.type ?? null
+        workspaceType: currentWorkspace.value?.type ?? null,
+        agentAvailable: currentWorkspace.value?.agentAvailable === true
     };
     return staffNavEntries()
         .filter(entry => (entry.audience === 'staff' || context.isAdmin) && (entry.when?.(context) ?? true))

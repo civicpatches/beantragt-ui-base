@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { publicAdministrationPath, publicWorkspaceFromRoute } from '~/utils/public-form-path';
 import { ADMIN_ENTRY_PATH, roleMayOpenAdminPath } from '~~/casework-layer/app/utils/admin-access';
 
@@ -14,9 +15,10 @@ const visible = computed(() => roleMayOpenAdminPath(ADMIN_ENTRY_PATH, {
     isStaff: isStaff.value
 }));
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const router = useRouter();
 const { workspaceRoute } = useWorkspaceContext();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const administrationPath = computed(() =>
     publicAdministrationPath(publicWorkspace.value) ?? workspaceRoute(ADMIN_ENTRY_PATH).path
 );

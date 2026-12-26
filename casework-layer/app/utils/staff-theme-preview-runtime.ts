@@ -4,13 +4,12 @@
  * (`#build/beantragt-staff-themes`, see `app/utils/theme/staff-theme-preview.ts`), and keeps the choice in this
  * browser's localStorage only: no account field, no request to the backend.
  *
- * Applying a theme does three things, all undone by `apply(null)`:
+ * Applying a theme changes the app config and tokens, both undone by `apply(null)`:
  * - the app config: every key of `appConfig.ui` is replaced or deleted (Nuxt's `updateAppConfig` never deletes a key
  *   and merges arrays per index, so a theme would keep the previous one's defaults);
  * - the tokens: one `<style>` at the end of `<head>` (after the installation's CSS: same specificity, so the order
- *   decides) and `data-staff-theme` on `<html>`, which its selectors require;
- * - the font: the theme's families as a stylesheet of the Google provider, on demand (the build self-hosts only the
- *   installation's family; a rough edge of the mock).
+ *   decides) and `data-staff-theme` on `<html>`, which its selectors require.
+ * Fonts use the build's self-hosted faces or the theme's fallback stack.
  */
 import type { StaffPreviewTheme } from '~/utils/theme/staff-theme-preview';
 
@@ -18,13 +17,6 @@ import type { StaffPreviewTheme } from '~/utils/theme/staff-theme-preview';
 export const STAFF_THEME_ATTRIBUTE = 'data-staff-theme';
 export const STAFF_THEME_STORAGE_KEY = 'beantragt-staff-theme-preview';
 export const STAFF_THEME_STYLE_ID = 'beantragt-staff-theme-preview';
-const FONT_LINK_ATTRIBUTE = 'data-staff-theme-font';
-const FONT_WEIGHTS = '400;500;600;700';
-
-/** The provider's stylesheet of a family, in the weights the build self-hosts (`PRODUCT_FONT_WEIGHTS`). */
-export function googleFontHref(family: string): string {
-    return `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${FONT_WEIGHTS}&display=swap`;
-}
 
 /** The stored choice, if it is still offered; null ("Standard") otherwise or when storage is not available. */
 export function readStoredTheme(storage: () => Storage | undefined, offered: string[]): string | null {
@@ -68,9 +60,8 @@ export function createStaffThemeSwitch(options: {
     doc: Document
     ui: Record<string, unknown>
     themes: StaffPreviewTheme[]
-    fontHref?: (family: string) => string
 }): StaffThemeSwitch {
-    const { doc, ui, themes, fontHref = googleFontHref } = options;
+    const { doc, ui, themes } = options;
     const snapshot = copy(ui);
 
     function apply(id: string | null): void {
@@ -82,7 +73,6 @@ export function createStaffThemeSwitch(options: {
         if (!theme) {
             style?.remove();
             root.removeAttribute(STAFF_THEME_ATTRIBUTE);
-            for (const link of doc.querySelectorAll(`link[${FONT_LINK_ATTRIBUTE}]`)) link.remove();
             return;
         }
         if (!style) {
@@ -93,14 +83,6 @@ export function createStaffThemeSwitch(options: {
         // Appended anew each time, so it stays after every stylesheet loaded meanwhile.
         doc.head.appendChild(style);
         root.setAttribute(STAFF_THEME_ATTRIBUTE, theme.id);
-        for (const family of theme.fontFamilies) {
-            if (doc.querySelector(`link[${FONT_LINK_ATTRIBUTE}="${family}"]`)) continue;
-            const link = doc.createElement('link');
-            link.rel = 'stylesheet';
-            link.href = fontHref(family);
-            link.setAttribute(FONT_LINK_ATTRIBUTE, family);
-            doc.head.appendChild(link);
-        }
     }
 
     return { apply, snapshot };

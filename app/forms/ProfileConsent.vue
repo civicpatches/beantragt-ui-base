@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { publicMyDataPath, publicWorkspaceFromRoute } from '~/utils/public-form-path';
 
 /**
@@ -15,8 +16,9 @@ const consent = defineModel<boolean>('consent', { required: true });
 const bankConsent = defineModel<boolean>('bankConsent', { default: false });
 const { t } = useI18n();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const { authenticated } = useAuth();
-const myDataPath = computed(() => publicMyDataPath(props.workspace ?? publicWorkspaceFromRoute(route)));
+const myDataPath = computed(() => publicMyDataPath(props.workspace ? { ...props.workspace, singleJurisdiction } : publicWorkspaceFromRoute(route, singleJurisdiction)));
 
 function onBankConsentChange(value: boolean | 'indeterminate') {
     // The submission model only accepts bank consent after contact consent.

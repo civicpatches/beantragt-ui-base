@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import type { PublicFormPathInput } from '~/utils/public-form-path';
 import { publicFormPath, publicStartPath } from '~/utils/public-form-path';
 import type { PublicOrgNode, PublicOrgCatalogResponse } from '~/types/org-catalog';
@@ -29,6 +30,7 @@ const props = defineProps<{
     part?: 'card' | 'back' | 'name' | 'breadcrumb'
 }>();
 
+const singleJurisdiction = useSingleJurisdiction();
 const { t, locale } = useI18n();
 
 const jurisdictionSlug = computed(() => props.workspace.jurisdictionSlug || null);
@@ -51,7 +53,7 @@ const currentOrgLabel = computed(() => {
     return catalogOrgs.value.find(org => org.slug === organisationSlug.value)?.label
       ?? fallbackOrgLabel.value;
 });
-const jurisdictionStartPath = computed(() => publicStartPath({ jurisdictionSlug: jurisdictionSlug.value }));
+const jurisdictionStartPath = computed(() => publicStartPath({ singleJurisdiction, jurisdictionSlug: jurisdictionSlug.value }));
 const breadcrumbItems = computed(() => props.jurisdictionLabel && currentOrgLabel.value
     ? [{ label: props.jurisdictionLabel, to: jurisdictionStartPath.value }, { label: currentOrgLabel.value }]
     : null);
@@ -135,7 +137,7 @@ watch([jurisdictionSlug, organisationSlug, locale], () => {
 /** The organisation's forms as items of the vertical navigation (label, target, chevron). */
 const formLinks = computed(() => orgForms.value.map(form => ({
     label: form.title,
-    to: publicFormPath(form),
+    to: publicFormPath({ ...form, singleJurisdiction }),
     trailingIcon: 'i-lucide-chevron-right'
 })));
 </script>

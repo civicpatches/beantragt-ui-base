@@ -4,9 +4,12 @@
  * Extends auth middleware by additionally checking for admin role.
  * Apply to routes via definePageMeta({ middleware: 'admin' }).
  */
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import {
     publicApplicationsPath,
-    publicWorkspaceFromRoute
+    publicWorkspaceFromRoute,
+    publicWorkspaceKey,
+    publicWorkspacePath
 } from '~/utils/public-form-path';
 import {
     expiredStaffSessionLoginTarget,
@@ -35,17 +38,6 @@ function adminPathFromRoutePath(path: string): string {
     if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return cleanPath;
     const match = cleanPath.match(/^\/[a-z0-9-]+(?:\/(?!admin(?:\/|$))[a-z0-9-]+)?(\/admin(?:\/.*)?|$)/u);
     return match?.[1] || '/admin';
-}
-
-function workspaceKeyFromAdminRoutePath(path: string): string | null {
-    const cleanPath = path.split('?')[0] || '/admin';
-    if (cleanPath === '/admin' || cleanPath.startsWith('/admin/')) return null;
-    const match = cleanPath.match(/^\/([a-z0-9-]+)(?:\/(?!admin(?:\/|$))([a-z0-9-]+))?(?:\/admin(?:\/.*)?|$)/u);
-    if (!match) return null;
-    const jurisdiction = normalizeWorkspaceSlug(match[1]);
-    const organisation = normalizeWorkspaceSlug(match[2]);
-    if (!jurisdiction) return null;
-    return organisation ? `${jurisdiction}/${organisation}` : jurisdiction;
 }
 
 function workspaceKeyFromQuery(query: Record<string, unknown> | undefined): string | null {
@@ -98,8 +90,9 @@ function samePath(pathA: string, pathB: string): boolean {
 }
 
 export default defineNuxtRouteMiddleware(async (to) => {
+    const singleJurisdiction = useSingleJurisdiction();
     const { authenticated, user, isAdmin, isStaff, checkStatus } = useAuth();
-    const publicWorkspace = publicWorkspaceFromRoute(to);
+    const publicWorkspace = publicWorkspaceFromRoute(to, singleJurisdiction, true);
     const routePath = to.path || to.fullPath;
     const adminPath = adminPathFromRoutePath(routePath);
     const wasAuthenticated = authenticated.value;
@@ -117,8 +110,8 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // If not authenticated, redirect to login
     if (!authenticated.value) {
         const target = wasAuthenticated
-            ? expiredStaffSessionLoginTarget(to)
-            : staffSessionLoginTarget(to);
+            ? expiredStaffSessionLoginTarget(to, singleJurisdiction)
+            : staffSessionLoginTarget(to, singleJurisdiction);
         return wasAuthenticated
             ? navigateTo(target, { replace: true })
             : navigateTo(target);
@@ -129,23 +122,26 @@ export default defineNuxtRouteMiddleware(async (to) => {
         return navigateTo(publicApplicationsPath(publicWorkspace));
     }
 
-    const { workspaces, loadWorkspaces } = useWorkspaceContext();
+    const { workspaces: allWorkspaces, loadWorkspaces } = useWorkspaceContext();
     await loadWorkspaces({ throwOnError: true, syncRoute: false });
 
-    if (workspaces.value.length === 0) {
+    const workspaces = singleJurisdiction
+        ? allWorkspaces.value.filter(workspace => workspace.jurisdictionSlug === singleJurisdiction)
+        : allWorkspaces.value;
+    if (workspaces.length === 0) {
         throw createError({
             statusCode: 403,
             statusMessage: 'Workspace access denied'
         });
     }
 
-    const explicitWorkspaceKey = workspaceKeyFromAdminRoutePath(routePath) || workspaceKeyFromQuery(to.query);
+    const explicitWorkspaceKey = publicWorkspaceKey(publicWorkspace) || workspaceKeyFromQuery(to.query);
     const explicitWorkspaceAllowed = explicitWorkspaceKey
-        ? workspaces.value.some(workspace => workspace.key === explicitWorkspaceKey)
+        ? workspaces.some(workspace => workspace.key === explicitWorkspaceKey)
         : true;
-    const fallbackWorkspace = workspaces.value[0] ?? null;
+    const fallbackWorkspace = workspaces[0] ?? null;
     const explicitWorkspace = explicitWorkspaceKey
-        ? workspaces.value.find(workspace => workspace.key === explicitWorkspaceKey) ?? null
+        ? workspaces.find(workspace => workspace.key === explicitWorkspaceKey) ?? null
         : null;
 
     // The role decision lives in utils/admin-access.ts (one source with the header link).
@@ -158,7 +154,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
             });
         }
 
-        const targetPath = `${targetWorkspace.path}${ADMIN_ENTRY_PATH}`;
+        const targetPath = `${singleJurisdiction ? publicWorkspacePath({ ...targetWorkspace, singleJurisdiction }) : targetWorkspace.path}${ADMIN_ENTRY_PATH}`;
         // The role is the reason here: the list says so. A foreign workspace
         // in the same address adds no second notice; this branch returns first.
         useAdminAccessNotice().recordRoleRedirect(targetPath, adminNoticeUserKey(user?.value));
@@ -176,7 +172,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
             });
         }
 
-        const targetPath = `${fallbackWorkspace.path}${adminPath}`;
+        const targetPath = `${singleJurisdiction ? publicWorkspacePath({ ...fallbackWorkspace, singleJurisdiction }) : fallbackWorkspace.path}${adminPath}`;
         if (samePath(targetPath, routePath.split('?')[0] || routePath)) {
             return;
         }

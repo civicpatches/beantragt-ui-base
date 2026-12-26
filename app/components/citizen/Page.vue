@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { CITIZEN_CONTAINER_CLASS } from '~/utils/citizen-layout';
 import AppSourceLink from '~/components/AppSourceLink.vue';
 import { sourceCodeHref } from '~/utils/source-link';
@@ -44,6 +45,7 @@ const props = withDefaults(defineProps<{
     brand?: 'municipality' | 'app'
     /** Workspace of header, footer and back link; defaults to the route. */
     workspace?: PublicFormPathInput
+    startFormLogin?: () => Promise<void>
     showOrgSwitcher?: boolean
     /** Include registered start-page actions in the footer. */
     showStartActions?: boolean
@@ -87,7 +89,8 @@ const slots = defineSlots<{
 
 const { t } = useI18n();
 const route = useRoute();
-const frameWorkspace = computed(() => props.workspace ?? publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const frameWorkspace = computed(() => props.workspace ? { ...props.workspace, singleJurisdiction } : publicWorkspaceFromRoute(route, singleJurisdiction));
 const homePath = computed(() => publicHomePath(frameWorkspace.value));
 
 const COLUMN_CLASS: Record<CitizenPageWidth, string> = {
@@ -120,6 +123,7 @@ const sourceHref = computed(() => sourceCodeHref(runtimePublic.sourceUrl, runtim
       :skip-to="mainId"
       :brand="brand"
       :workspace="workspace"
+      :start-form-login="startFormLogin"
       :show-org-switcher="showOrgSwitcher"
       class="print:hidden"
     />

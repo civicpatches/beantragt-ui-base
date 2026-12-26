@@ -1,3 +1,5 @@
+import type { BrandingFontDescriptor, BrandingFontFamilies } from '#shared/jurisdiction-branding';
+
 export interface PublicJurisdictionConfig {
     jurisdiction?: {
         uuid?: string | null
@@ -12,6 +14,8 @@ export interface PublicJurisdictionConfig {
         /** Optional logo for the dark view of the screen pages; mails, letterhead and print use `logoDataUrl` only. */
         logoDarkDataUrl?: string | null
         logoAlt?: string | null
+        faviconDataUrl?: string | null
+        fonts?: BrandingFontFamilies<BrandingFontDescriptor & { url: string }> | null
     } | null
     languages?: {
         default?: string | null

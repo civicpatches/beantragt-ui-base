@@ -3,6 +3,7 @@ import { createConfigForNuxt } from '@nuxt/eslint-config';
 import tseslint from 'typescript-eslint';
 import nuxtUiLiteralVariants from './eslint-rules/nuxt-ui-literal-variants.js';
 import { LITERAL_VARIANT_SEVERITY, literalVariantOptions } from './eslint-rules/nuxt-ui-literal-variants.options.js';
+import noDirectWorkspaceParams from './eslint-rules/no-direct-workspace-params.js';
 import noPaletteColours from './eslint-rules/no-palette-colours.js';
 import { PALETTE_COLOUR_SEVERITY, paletteColourOptions } from './eslint-rules/no-palette-colours.options.js';
 
@@ -91,4 +92,11 @@ export default createConfigForNuxt({
             'beantragt/nuxt-ui-literal-variants': [LITERAL_VARIANT_SEVERITY, literalVariantOptions],
             'beantragt/no-palette-colours': [PALETTE_COLOUR_SEVERITY, paletteColourOptions]
         }
+    })
+    .append({
+        name: 'beantragt-workspace-addresses',
+        files: ['app/**/*.{ts,vue}', 'casework-layer/app/**/*.{ts,vue}', 'server/**/*.ts'],
+        ignores: ['app/utils/public-form-path.ts'],
+        plugins: { 'beantragt-workspace': { rules: { 'no-direct-params': noDirectWorkspaceParams } } },
+        rules: { 'beantragt-workspace/no-direct-params': 'error' }
     });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import {
     publicMyDataPath,
@@ -46,8 +47,9 @@ const props = defineProps<{
 const { t } = useI18n();
 const { authenticated } = useAuth();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const router = useRouter();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 // Language of this page's text. The app language follows the same rule in
 // the locale plugin, which also never stores it: only the header's
 // language switch changes the language of later pages.

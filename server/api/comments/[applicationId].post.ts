@@ -6,6 +6,7 @@
  * Requires session cookie + CSRF token.
  * Rate limited as 'application' type (10/min).
  */
+import { assertSingleJurisdictionApplication } from '../../utils/citizen-application-scope';
 import { createSafeError } from '../../utils/error-handling';
 import { requireSameOriginRequest, setPrivateNoStore } from '../../utils/request-security';
 
@@ -89,6 +90,7 @@ export default defineEventHandler(async (event) => {
     // author_role is NOT sent from client. Drupal derives it from the
     // authenticated session's roles (prevents citizen impersonating staff).
 
+    await assertSingleJurisdictionApplication(event, applicationId);
     const csrfToken = await fetchCsrfToken(cookieHeader, event);
 
     try {

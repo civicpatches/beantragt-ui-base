@@ -55,6 +55,7 @@ const props = defineProps<{
 
 const slots = defineSlots<{
     default(): unknown
+    gutter?(): unknown
     actions?(): unknown
     title?(): unknown
     titleMeta?(): unknown
@@ -104,7 +105,8 @@ defineExpose({ heading });
 </script>
 
 <template>
-  <div :class="fullBleed ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col' : 'mx-auto w-full min-w-0 max-w-7xl px-0 py-2 sm:px-8 sm:py-5'">
+  <div :class="[slots.gutter && 'relative', fullBleed ? 'flex min-h-0 w-full min-w-0 flex-1 flex-col' : 'mx-auto w-full min-w-0 max-w-7xl px-0 py-2 sm:px-8 sm:py-5']">
+    <slot name="gutter" />
     <h1
       v-if="fullBleed"
       :id="headingId"

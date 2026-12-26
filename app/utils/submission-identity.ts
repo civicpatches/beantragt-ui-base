@@ -24,6 +24,17 @@ export interface SubmissionIdentityRequirements {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 const SUBMISSION_AUTH_MODES = new Set<FormSubmissionAuthMode>(['anonymous', 'optional', 'required']);
 const SUBMISSION_AUTH_PROVIDERS = new Set<FormSubmissionAuthProvider>(['passwordless', 'bundid']);
+export const SUBMISSION_STAFF_ROLES = new Set(['administrator', 'department_admin', 'case_worker', 'service_account', 'nuxt_service']);
+
+export function hasSubmissionLogin(
+    requirements: SubmissionIdentityRequirements,
+    authenticated: boolean,
+    user: { roles?: string[], auth_provider?: unknown } | null | undefined
+): boolean {
+    if (!authenticated || user?.roles?.some(role => SUBMISSION_STAFF_ROLES.has(role))) return false;
+    const provider = normalizeText(user?.auth_provider);
+    return requirements.providers.some(allowed => allowed === (provider === 'bundid_mock' ? 'bundid' : provider));
+}
 
 function normalizeRequirement(value: unknown, fallback: FormSubmissionIdentityRequirement): FormSubmissionIdentityRequirement {
     if (value === false || value === 'none') return 'none';

@@ -1,3 +1,6 @@
+import { normalizeEventRailMode, type EventRailMode } from '~/composables/useEventRailMode';
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
+import { publicWorkspacePath } from '~/utils/public-form-path';
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { staffFetch } from '~~/casework-layer/app/composables/api/useStaffSessionFetch';
 import type { AdminWorkspace } from '~~/casework-layer/app/composables/useWorkspaceContext';
@@ -9,6 +12,7 @@ export interface WorkspaceSettingsData {
     orgEmail?: string
     referencePrefix?: string
     referencePattern?: string
+    eventRailMode?: EventRailMode
 }
 
 export interface WorkspaceSettingsResponse {
@@ -72,6 +76,7 @@ const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const prefixPattern = /^[A-Za-z0-9_-]{0,32}$/;
 
 export function useAdminTenantSettings() {
+    const singleJurisdiction = useSingleJurisdiction();
     const { t } = useI18n();
     const toast = useToast();
     const route = useRoute();
@@ -84,6 +89,7 @@ export function useAdminTenantSettings() {
         loadWorkspaces
     } = useWorkspaceContext();
 
+    const eventRailMode = ref<EventRailMode>('dynamic');
     const form = reactive<Record<TenantFieldKey, string>>({
         label: '',
         slug: '',
@@ -138,16 +144,19 @@ export function useAdminTenantSettings() {
     let organisationsLoadRequestId = 0;
 
     const isOrganisationWorkspace = computed(() => workspaceDetails.value?.type === 'organisation');
+    const isJurisdictionSlugLocked = computed(() => Boolean(singleJurisdiction) && workspaceDetails.value?.type === 'jurisdiction');
 
     function editableSnapshot() {
         const payload: Record<string, string> = {
             label: form.label,
-            slug: form.slug
+            ...(!isJurisdictionSlugLocked.value ? { slug: form.slug } : {})
         };
         if (isOrganisationWorkspace.value) {
             payload.orgEmail = form.orgEmail;
             payload.referencePrefix = form.referencePrefix;
             payload.referencePattern = form.referencePattern;
+        } else if (workspaceDetails.value?.type === 'jurisdiction') {
+            payload.eventRailMode = eventRailMode.value;
         }
         return JSON.stringify(payload);
     }
@@ -188,6 +197,7 @@ export function useAdminTenantSettings() {
 
     function applyWorkspace(workspace: WorkspaceSettingsResponse['workspace']) {
         workspaceDetails.value = workspace;
+        eventRailMode.value = normalizeEventRailMode(workspace.settings?.eventRailMode);
         form.label = workspace.settings?.label || workspace.label || '';
         form.slug = workspace.settings?.slug || workspace.slug || '';
         form.orgEmail = workspace.settings?.orgEmail || '';
@@ -269,7 +279,7 @@ export function useAdminTenantSettings() {
             errors.label = t('admin.settings.tenant.validation.labelRequired');
             valid = false;
         }
-        if (!slugPattern.test(form.slug.trim())) {
+        if (!isJurisdictionSlugLocked.value && !slugPattern.test(form.slug.trim())) {
             errors.slug = t('admin.settings.tenant.validation.slugInvalid');
             valid = false;
         }
@@ -537,7 +547,7 @@ export function useAdminTenantSettings() {
             });
             await loadOrganisationStructure();
             if (editingCurrentWorkspace && response.organisation.path !== currentWorkspace.value?.path) {
-                await navigateTo({ path: `${response.organisation.path}/admin/settings/tenant` });
+                await navigateTo({ path: `${singleJurisdiction ? publicWorkspacePath({ ...response.organisation, singleJurisdiction }) : response.organisation.path}/admin/settings/tenant` });
             }
             closeOrganisationModal(true);
 
@@ -596,7 +606,7 @@ export function useAdminTenantSettings() {
             });
             await loadOrganisationStructure();
             if (archivedCurrentWorkspace) {
-                await navigateTo({ path: `/${organisation.jurisdictionSlug}/admin/settings/tenant` });
+                await navigateTo({ path: `${publicWorkspacePath({ jurisdictionSlug: organisation.jurisdictionSlug, singleJurisdiction })}/admin/settings/tenant` });
             }
 
             toast.add({
@@ -666,12 +676,15 @@ export function useAdminTenantSettings() {
 
         const data: Record<string, string> = {
             label: form.label.trim(),
-            slug: form.slug.trim().toLowerCase()
+            ...(!isJurisdictionSlugLocked.value ? { slug: form.slug.trim().toLowerCase() } : {})
         };
         if (isOrganisationWorkspace.value) {
             data.orgEmail = form.orgEmail.trim();
             data.referencePrefix = form.referencePrefix.trim();
             data.referencePattern = form.referencePattern.trim();
+        } else if (workspaceDetails.value?.type === 'jurisdiction'
+          && eventRailMode.value !== normalizeEventRailMode(workspaceDetails.value.settings?.eventRailMode)) {
+            data.eventRailMode = eventRailMode.value;
         }
 
         isSaving.value = true;
@@ -695,13 +708,18 @@ export function useAdminTenantSettings() {
                 color: 'success'
             });
 
-            const nextPath = `${response.workspace.path}/admin/settings/tenant`;
+            const nextPath = `${singleJurisdiction ? publicWorkspacePath({ ...response.workspace, singleJurisdiction }) : response.workspace.path}/admin/settings/tenant`;
             if (nextPath !== route.path) {
                 await navigateTo({ path: nextPath });
             }
         } catch (e: unknown) {
-            const { status, field, detail } = parseSettingsError(e);
+            const { status, field, code, detail } = parseSettingsError(e);
             if (status === 401) {
+                return;
+            }
+            if (field === 'slug' && code === 'errors.admin.workspaceJurisdictionSlugLocked') {
+                errors.slug = t('errors.admin.workspaceJurisdictionSlugLocked');
+                focusField('slug');
                 return;
             }
             if (applyFieldError(field, detail)) return;
@@ -765,6 +783,7 @@ export function useAdminTenantSettings() {
         FIELD_IDS: TENANT_FIELD_IDS,
         ORGANISATION_FIELD_IDS: TENANT_ORGANISATION_FIELD_IDS,
         form,
+        eventRailMode,
         errors,
         organisationForm,
         organisationErrors,
@@ -782,6 +801,7 @@ export function useAdminTenantSettings() {
         archiveTarget,
         isArchiveModalOpen,
         isOrganisationWorkspace,
+        isJurisdictionSlugLocked,
         isDirty,
         isOrganisationDirty,
         hasUnsavedChanges,

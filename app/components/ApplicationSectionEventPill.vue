@@ -16,6 +16,7 @@ const visible = computed(() =>
   <ApplicationEventPill
     v-if="visible"
     :kind="kind"
+    :data-section-event="kind"
     :count="value"
     :icon-only="cardTotal !== undefined"
   />

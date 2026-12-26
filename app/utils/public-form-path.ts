@@ -1,7 +1,11 @@
+import { fullyDecoded } from '#shared/ui-path';
+import { RESERVED_TOP_LEVEL_SEGMENTS } from '../../scripts/ui-mode/workspace-route-segments.mjs';
+
 export interface PublicFormPathInput {
     id?: string
     schemaId?: string
     path?: string
+    singleJurisdiction?: string
     jurisdictionSlug?: string | null
     jurisdictionLabel?: string | null
     organisationSlug?: string | null
@@ -10,6 +14,7 @@ export interface PublicFormPathInput {
 
 interface PublicRouteLike {
     params?: Record<string, unknown>
+    path?: string
 }
 
 const LOCAL_RETURN_ORIGIN = 'https://beantragt.invalid';
@@ -109,11 +114,64 @@ function routeParam(value: unknown): string | null {
     return typeof raw === 'string' ? raw : null;
 }
 
-export function publicWorkspaceFromRoute(route: PublicRouteLike): PublicFormPathInput {
-    return {
-        jurisdictionSlug: routeParam(route.params?.workspace),
-        organisationSlug: routeParam(route.params?.organisation)
-    };
+/** Reads actual route scope. In single mode the one-segment workspace alias is the organisation. */
+export function publicWorkspaceFromRoute(route: PublicRouteLike, singleJurisdiction = '', allowStaffPathFallback = false): PublicFormPathInput {
+    const path = route.path?.split('?')[0] || '';
+    // Some staff callers supply a URL without the router's params.
+    const staffPrefix = allowStaffPathFallback && !route.params?.workspace
+        ? /^\/([a-z0-9-]+)(?:\/(?!admin(?:\/|$)|dashboard(?:\/|$))([a-z0-9-]+))?\/(?:admin|dashboard)(?:\/|$)/iu.exec(path)
+        : null;
+    const fallbackWorkspace = staffPrefix?.[1]?.toLowerCase();
+    const hasFallback = fallbackWorkspace && !RESERVED_TOP_LEVEL_SEGMENTS.has(fallbackWorkspace);
+    const workspace = routeParam(route.params?.workspace) ?? (hasFallback ? fallbackWorkspace : null);
+    const organisation = routeParam(route.params?.organisation) ?? (hasFallback ? staffPrefix?.[2]?.toLowerCase() ?? null : null);
+    if (singleJurisdiction) {
+        return {
+            singleJurisdiction,
+            jurisdictionSlug: singleJurisdiction,
+            organisationSlug: normalizePathSegment(organisation ?? workspace)
+        };
+    }
+    return { jurisdictionSlug: workspace, organisationSlug: organisation };
+}
+
+export function publicWorkspaceKey(workspace: PublicFormPathInput): string | null {
+    if (!workspace.jurisdictionSlug) return null;
+    return workspace.organisationSlug
+        ? `${workspace.jurisdictionSlug}/${workspace.organisationSlug}`
+        : workspace.jurisdictionSlug;
+}
+
+/** Undefined means no old prefix, null means the prefix matched but its target is unsafe. */
+export function legacySingleJurisdictionTarget(fullPath: string, singleJurisdiction: string): string | null | undefined {
+    if (!singleJurisdiction) return undefined;
+    const match = /^\/([^/?#]+)(.*)$/su.exec(fullPath);
+    if (!match?.[1]) return undefined;
+    let firstSegment: string;
+    try {
+        firstSegment = decodeURIComponent(match[1]).toLowerCase();
+    } catch {
+        return undefined;
+    }
+    if (firstSegment !== singleJurisdiction) return undefined;
+
+    const rest = match[2] ?? '';
+    const target = rest.startsWith('/') ? rest : `/${rest}`;
+    const path = target.split(/[?#]/u, 1)[0]!;
+    const decoded = fullyDecoded(path);
+    // Disallow a second leading separator even after decoding or dot resolution.
+    const safePath = normalizeLocalReturnPath(path);
+    const safeDecoded = normalizeLocalReturnPath(decoded);
+    if (!normalizeLocalReturnPath(target) || !safePath || !safeDecoded) return null;
+    if (safePath !== path || safeDecoded.slice(1).split('/')[0]?.toLowerCase() === singleJurisdiction) return null;
+    return target;
+}
+
+export function isCitizenBrandingRoute(route: PublicRouteLike & { path: string, meta?: { layout?: unknown } }, singleJurisdiction = ''): boolean {
+    const workspace = publicWorkspaceFromRoute(route, singleJurisdiction);
+    const scopeDepth = Number(Boolean(workspace.jurisdictionSlug && !singleJurisdiction)) + Number(Boolean(workspace.organisationSlug));
+    const section = route.path.split('/').filter(Boolean)[scopeDepth]?.toLowerCase();
+    return route.meta?.layout !== 'dashboard' && section !== 'admin' && section !== 'dashboard';
 }
 
 export function publicWorkspaceFromKey(key: string | null | undefined): PublicFormPathInput {
@@ -128,12 +186,13 @@ export function publicWorkspacePath(input: PublicFormPathInput): string {
     const jurisdictionSlug = normalizePathSegment(input.jurisdictionSlug);
     const organisationSlug = normalizePathSegment(input.organisationSlug);
     if (!jurisdictionSlug) return '';
-    return organisationSlug ? `/${jurisdictionSlug}/${organisationSlug}` : `/${jurisdictionSlug}`;
+    const prefix = jurisdictionSlug === input.singleJurisdiction ? '' : `/${jurisdictionSlug}`;
+    return organisationSlug ? `${prefix}/${organisationSlug}` : prefix;
 }
 
 export function publicHomePath(input: PublicFormPathInput = {}): string {
     const workspacePath = publicWorkspacePath(input);
-    return workspacePath ? `${workspacePath}/start` : '/';
+    return workspacePath || (input.singleJurisdiction && input.jurisdictionSlug) ? `${workspacePath}/start` : '/';
 }
 
 export function publicStartPath(input: PublicFormPathInput = {}): string {
@@ -173,7 +232,9 @@ export const ADMIN_ENTRY_PATH = '/admin/applications';
  */
 export function publicAdministrationPath(input: PublicFormPathInput = {}): string | null {
     const workspacePath = publicWorkspacePath(input);
-    return workspacePath ? `${workspacePath}${ADMIN_ENTRY_PATH}` : null;
+    return input.jurisdictionSlug && (workspacePath || input.jurisdictionSlug === input.singleJurisdiction)
+        ? `${workspacePath}${ADMIN_ENTRY_PATH}`
+        : null;
 }
 
 export function publicStatusLookupPath(input: PublicFormPathInput & { referenceNumber?: string | null } = {}): string {
@@ -191,7 +252,10 @@ export function publicMyDataPath(input: PublicFormPathInput = {}): string {
 }
 
 export function publicFormPath(input: PublicFormPathInput): string {
-    if (input.path) return input.path;
+    if (input.path) {
+        const canonical = legacySingleJurisdictionTarget(input.path, input.singleJurisdiction || '');
+        if (canonical !== null) return canonical ?? input.path;
+    }
 
     const id = input.schemaId || input.id;
     if (!id) return publicStartPath(input);

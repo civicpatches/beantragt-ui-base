@@ -188,6 +188,7 @@ function describedBy(attachment: AdminApplicationAttachment, groupIndex: number,
       <div
         v-for="(group, groupIndex) in groups"
         :key="group.key"
+        :data-field-id="group.fieldId || undefined"
         class="grid min-w-0 gap-x-4 py-1.5 @lg/list:grid-cols-3"
         data-testid="attachment-group"
       >

@@ -52,6 +52,8 @@ function retainStoredProSettings(schema: FormSchema, raw: CurrentSchemaMetadata[
     };
     if (stored?.contextSources) next.contextSources = stored.contextSources;
     else delete next.contextSources;
+    if (stored?.agentInstructions) next.agentInstructions = stored.agentInstructions;
+    else delete next.agentInstructions;
     if (stored?.precheckSchema) {
         next.precheckSchema = {
             ...stored.precheckSchema,

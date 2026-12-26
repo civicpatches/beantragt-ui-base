@@ -1,4 +1,4 @@
-/** Creates an unpublished FormSchema draft from one UTF-8 JSON file (up to 2 MiB). */
+/** Creates an unpublished FormSchema draft from one UTF-8 JSON or supported XML/XSD file (up to 2 MiB). */
 import { defineEventHandler, setResponseStatus } from 'h3';
 import { requireAdmin } from '~~/server/utils/auth';
 import { preservePrivateNoStore } from '~~/server/utils/preserve-private-no-store';
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
         const entityId = response?.data?.id;
         if (!entityId) throw formCreateError(502, 'errors.schema.importFailed');
         setResponseStatus(event, 201);
-        return { entityId };
+        return schema.importSummary ? { entityId, importSummary: schema.importSummary } : { entityId };
     } catch (error: unknown) {
         throw normalizeFormCreateError(error, 'errors.schema.importFailed', { includeSchemaRefusal: false });
     }

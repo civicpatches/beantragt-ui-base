@@ -204,6 +204,8 @@ export function localizedContentPagePath(
 ): string {
     const normalized = localeOrDefault(locale);
     const prefix = publicWorkspacePath(workspace);
-    const identifier = prefix ? pageKey : PUBLIC_CONTENT_PAGE_SLUGS[pageKey][normalized];
-    return localizedPath(prefix ? `${prefix}/pages/${identifier}` : `/${identifier}`, normalized);
+    if (prefix || (workspace.singleJurisdiction && workspace.jurisdictionSlug === workspace.singleJurisdiction)) {
+        return localizedPath(`${prefix}/pages/${pageKey}`, normalized);
+    }
+    return localizedPath(`/${PUBLIC_CONTENT_PAGE_SLUGS[pageKey][normalized]}`, normalized);
 }

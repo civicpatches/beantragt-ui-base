@@ -6,17 +6,17 @@ import { workflowStatusCitizenLabel } from '~/utils/workflow-status';
  * Status mails: `beantragt_notification` mails the applicant only when the
  * status text they see changes (`CitizenStatusProjection::labels()`, in the
  * applicant's language) and the matching mail template is active (approval,
- * rejection or the general status mail). The note of a status change stays
- * internal, except for a target with the semantic flag `rejected`: the
- * backend puts it into the rejection mail as `@rejection_reason`
- * (`WorkflowNotificationSubscriber::onWorkflowTransition`).
+ * rejection or the general status mail). The note of a status change always
+ * stays internal. The rejection mail takes its reason only from
+ * `publicRejectionReason`, which no dialog offers yet, so a rejection from
+ * here carries none (`WorkflowNotificationSubscriber::onWorkflowTransition`).
  *
  * Callers show the sentence before the action and may repeat it in the
  * success toast. Keys live under `admin.applicantNotice`.
  */
 
-/** Semantic flag whose status mail carries the note as the reason. */
-export const NOTE_IN_MAIL_FLAG = 'rejected';
+/** Semantic flag of a rejection, whose mail has a place for a reason. */
+export const REJECTION_FLAG = 'rejected';
 
 type NoticeStatus = {
     label?: string | null
@@ -98,18 +98,11 @@ export function noticeExcludesMail(notice: ApplicantNotice): boolean {
 }
 
 /**
- * What happens to the note of a status change.
- *
- * - No status mail goes out (the notice says so): the note stays internal.
- * - Target with the flag `rejected`: the note is the reason in the rejection mail.
- * - Target without any flag: the backend derives the flags from the machine
- *   name (`WorkflowNotificationSubscriber::targetSemanticFlags()`), so it may
- *   still be treated as a rejection; the sentence names both cases.
- * - Otherwise the note stays internal.
+ * What happens to the note of a status change: it stays internal. For a
+ * rejection that may send a mail the sentence adds that the mail has no reason.
  */
 export function applicantNoteNoticeKey(targetFlags: readonly string[], notice?: ApplicantNotice): string {
     if (notice && noticeExcludesMail(notice)) return 'admin.applicantNotice.noteInternal';
-    if (targetFlags.includes(NOTE_IN_MAIL_FLAG)) return 'admin.applicantNotice.noteRejectionReason';
-    if (targetFlags.length === 0) return 'admin.applicantNotice.noteMaybeRejectionReason';
+    if (targetFlags.includes(REJECTION_FLAG)) return 'admin.applicantNotice.noteInternalRejection';
     return 'admin.applicantNotice.noteInternal';
 }

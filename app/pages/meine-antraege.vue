@@ -185,6 +185,7 @@
 </template>
 
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import {
     publicApplicationPath,
@@ -216,7 +217,8 @@ const applicationsError = ref<string | null>(null);
 
 const { t, locale } = useI18n();
 const route = useRoute();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const startPath = computed(() => publicStartPath(publicWorkspace.value));
 const myDataPath = computed(() => publicMyDataPath(publicWorkspace.value));
 

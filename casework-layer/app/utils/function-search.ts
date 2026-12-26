@@ -62,6 +62,8 @@ export interface FunctionDestination {
     focusTarget?: string
     /** Canonical destination of a sidebar entry (sidebar parity test). */
     sidebar?: boolean
+    /** Left out entirely when the instance does not have this feature installed. */
+    feature?: 'agent'
 }
 
 export interface FunctionSearchAccess {
@@ -70,6 +72,7 @@ export interface FunctionSearchAccess {
     isPlatformAdmin: boolean
     inOrganisationWorkspace: boolean
     canCreateFormSchema?: boolean
+    agentAvailable?: boolean
 }
 
 export type FunctionDeniedReason = FunctionRequirement;
@@ -470,7 +473,8 @@ export function buildFunctionPaletteGroups(options: FunctionPaletteOptions): Fun
     if (tokens(options.query).length === 0) return [];
 
     const { translate, access } = options;
-    const destinations = options.destinations ?? functionDestinations();
+    const destinations = (options.destinations ?? functionDestinations())
+        .filter(destination => destination.feature !== 'agent' || access.agentAvailable === true);
     const onApplicationPage = options.applicationSections !== null;
 
     /**

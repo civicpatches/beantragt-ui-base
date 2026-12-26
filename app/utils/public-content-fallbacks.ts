@@ -32,6 +32,7 @@ export const PUBLIC_CONTENT_FALLBACKS: Record<PublicContentPageKey, PublicConten
 <h2>Ihre Rechte</h2>
 <p>Sie haben das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Beschwerde bei einer Aufsichtsbehörde. Welche Aufsichtsbehörde zuständig ist, steht hier, sobald die verantwortliche Stelle die Angaben hinterlegt hat.</p>
 <h2>Ihre Daten in diesem Portal</h2>
+<p>Wenn Sie sich beim Ausfüllen eines Formulars anmelden, speichert das Portal Ihre Eingaben ausschließlich in diesem Browser-Tab und stellt sie bis zu 30 Minuten lang wieder her. Dabei werden die Eingaben nicht an den Server übertragen.</p>
 <p>Eine Übersicht Ihrer gespeicherten Daten, Ihre Einwilligungen und die Löschung finden Sie nach der Anmeldung unter <a href="/meine-daten">„Meine Daten“</a>.</p>
 <p>Unter „Meine Daten“ können Sie mit „Alle meine Daten löschen“ jederzeit Ihr Konto löschen. Gelöscht werden die Anmeldeadresse, Ihre Profile mit Einwilligungen und Bankverbindung, Verknüpfungen mit Anmeldediensten wie der BundID, Anträge, deren E-Mail-Bestätigung noch offen ist, und hochgeladene Anlagen, die nie mit einem Antrag eingereicht wurden. Eingereichte Anträge, Bescheide, Nachrichten und Anlagen gehören zur Akte der zuständigen Dienststelle. Sie bleiben dort unverändert, bis die Aufbewahrungsfrist der Dienststelle abgelaufen ist. Vor dem Löschen sehen Sie je Antrag Aktenzeichen, Dienststelle und das voraussichtliche Löschdatum. Eine weitergehende Löschung nach Art. 17 DSGVO können Sie bei der zuständigen Dienststelle beantragen.</p>`,
         htmlEn: `
@@ -45,6 +46,7 @@ export const PUBLIC_CONTENT_FALLBACKS: Record<PublicContentPageKey, PublicConten
 <h2>Your rights</h2>
 <p>You have the right to access, rectification, erasure, restriction of processing and to lodge a complaint with a supervisory authority. Which supervisory authority is responsible will appear here once the responsible office has entered it.</p>
 <h2>Your data in this portal</h2>
+<p>When you sign in while filling in a form, the portal stores your entries only in this browser tab and can restore them for up to 30 minutes. Your entries are not sent to the server during this process.</p>
 <p>After signing in, an overview of your stored data, your consents and the deletion are available under <a href="/meine-daten">“My Data”</a>.</p>
 <p>Under “My Data” you can delete your account at any time with “Delete all my data”. This deletes the sign-in address, your profiles with consents and bank details, links to sign-in services such as BundID, applications whose email confirmation is still open and uploaded attachments that were never submitted with an application. Submitted applications, decisions, messages and attachments belong to the record of the responsible office. They stay there unchanged until the retention period of the office ends. Before the deletion you see the reference number, office and expected deletion date of each application. You can request a further erasure under Art. 17 GDPR from the responsible office.</p>`
     },

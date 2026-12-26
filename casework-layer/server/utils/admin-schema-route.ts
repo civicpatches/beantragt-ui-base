@@ -1,3 +1,4 @@
+import { publicWorkspacePath } from '~~/app/utils/public-form-path';
 import type { H3Event } from 'h3';
 import type { AdminWorkspace } from '~~/casework-layer/server/utils/admin-workspace';
 import { fetchVisibleAdminWorkspaces } from '~~/casework-layer/server/utils/admin-workspace';
@@ -121,8 +122,9 @@ export async function resolveAdminSchemaRoute(
         });
     }
 
+    const prefix = publicWorkspacePath({ ...workspace, singleJurisdiction: useRuntimeConfig(event).public?.singleJurisdiction });
     return {
-        path: `${workspace.path}/admin/forms/${id}`,
+        path: `${prefix}/admin/forms/${id}`,
         workspace: {
             key: workspace.key,
             label: workspace.label,

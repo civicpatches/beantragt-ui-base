@@ -12,12 +12,17 @@ export function useAdminApplicationEvents(workspaceKey: Ref<string | null | unde
     const targetEvents = computed(() => renderedEvents.value
         ? {
             ...renderedEvents.value,
-            newEventIds: { ...renderedEvents.value.newEventIds, transfer: latestEvents.value?.newEventIds?.transfer ?? [], release: latestEvents.value?.newEventIds?.release ?? [] }
+            newEventIds: {
+                ...renderedEvents.value.newEventIds,
+                transfer: latestEvents.value?.newEventIds?.transfer ?? [],
+                release: latestEvents.value?.newEventIds?.release ?? [],
+                agent: latestEvents.value?.newEventIds?.agent ?? []
+            }
         }
         : null);
     const sectionCounts = computed(() => {
         const counts = { ...entryEvents.value?.counts };
-        for (const kind of ['transfer', 'release'] as const) {
+        for (const kind of ['transfer', 'release', 'agent'] as const) {
             Reflect.deleteProperty(counts, kind);
             if (latestEvents.value?.counts[kind]) counts[kind] = latestEvents.value.counts[kind];
         }

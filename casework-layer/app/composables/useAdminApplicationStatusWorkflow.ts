@@ -91,9 +91,8 @@ export function useAdminApplicationStatusWorkflow(options: {
     // The note typed into the refused undo. Kept in the page's memory only and
     // shown as text: under the sentence, and above the note field of "Status
     // ändern" and "Status setzen". It is NEVER filled into a field: a note
-    // written for an internal undo could otherwise reach the applicant (the
-    // note of a rejection goes into the rejection mail). The person retypes
-    // or pastes it under that field's own hint.
+    // written for an undo could otherwise be recorded with a different status
+    // change. The person retypes or pastes it under that field's own hint.
     const rollbackKeptNote = ref('');
     const isStatusCorrectionDialogOpen = ref(false);
     const isCorrectingStatus = ref(false);

@@ -3,10 +3,11 @@ import { inject } from 'vue';
 import { PUBLIC_CONTENT_RETRY_STATUS_CODES } from '~/utils/public-content-fetch';
 import { startSearchExtensionKey } from '~/utils/start-search-extension';
 import CitizenPage from '~/components/citizen/Page.vue';
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { getPublicWorkspaceBrand, localizedBrandText } from '~/utils/public-brand';
 import PublicContentPlacement from '~/components/content/PublicContentPlacement.vue';
 import { publicJurisdictionName } from '~/utils/public-jurisdiction-config';
-import { publicFormPath, publicStatusLookupPath } from '~/utils/public-form-path';
+import { publicFormPath, publicStatusLookupPath, publicWorkspaceFromRoute } from '~/utils/public-form-path';
 import { filterFormCatalog } from '~/utils/form-catalog-search';
 import { localeOrDefault } from '~/utils/locale-routing';
 import { isRobotsNoindex, robotsMetaContent } from '#shared/robots';
@@ -68,17 +69,11 @@ interface PublicDocumentResponse {
     data?: PublicDocumentItem[]
 }
 
-function routeParam(value: string | string[] | undefined): string | undefined {
-    return Array.isArray(value) ? value[0] : value;
-}
-
-const routeJurisdictionSlug = computed(() => routeParam(route.params.workspace as string | string[] | undefined));
-const routeOrganisationSlug = computed(() => routeParam(route.params.organisation as string | string[] | undefined));
+const singleJurisdiction = useSingleJurisdiction();
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
+const routeJurisdictionSlug = computed(() => publicWorkspace.value.jurisdictionSlug ?? undefined);
+const routeOrganisationSlug = computed(() => publicWorkspace.value.organisationSlug ?? undefined);
 const inOrgContext = computed(() => Boolean(routeOrganisationSlug.value));
-const publicWorkspace = computed(() => ({
-    jurisdictionSlug: routeJurisdictionSlug.value || null,
-    organisationSlug: routeOrganisationSlug.value || null
-}));
 const { config: publicConfig, pending: publicConfigPending } = usePublicJurisdictionConfig(
     routeJurisdictionSlug,
     routeOrganisationSlug
@@ -557,7 +552,7 @@ const pageListCardUi = {
           class="py-1"
         >
           <UPageCard
-            :to="publicFormPath(form)"
+            :to="publicFormPath({ ...form, singleJurisdiction })"
             variant="ghost"
             :ui="pageListCardUi"
             data-testid="start-form-link"

@@ -2,27 +2,46 @@
 /**
  * Branding Settings Page (P4.4 Config-as-Content)
  *
- * Loads the `branding` config section (primaryColor, secondaryColor,
- * customCss, logoDataUrl, logoAlt) for the current jurisdiction workspace from
+ * Loads the `branding` config section for the current jurisdiction workspace from
  * the Drupal-backed proxy and persists the edited subset via PATCH.
- *
- * The `neutralColor` section field is not surfaced because this UI has no
- * neutral-color control.
  */
+import { shallowRef } from 'vue';
 import { staffFetch } from '~~/casework-layer/app/composables/api/useStaffSessionFetch';
 import { SETTINGS_SECTION_REFUSAL_CODES, useSettingsLoadState } from '~~/casework-layer/app/composables/useSettingsLoadState';
+import {
+    BRANDING_FAVICON_MAX_BYTES,
+    BRANDING_FONT_HASH_PATTERN,
+    BRANDING_FONT_MAX_FACES,
+    BRANDING_FONT_ROLES,
+    brandingFaviconDataUrl,
+    brandingFontSlot,
+    type BrandingFontRole
+} from '#shared/jurisdiction-branding';
+import {
+    brandingFontAssignments,
+    brandingFontDrafts,
+    brandingFontDraftSignature,
+    brandingFontUploadDescriptor,
+    type BrandingFontDraft,
+    type StoredBrandingFonts
+} from '~~/casework-layer/app/utils/branding-font-draft';
+import { validBrandingFontFamily } from '~~/casework-layer/app/utils/branding-font-file';
+import BrandingFontFamily from '~~/casework-layer/app/components/admin/BrandingFontFamily.vue';
 import SettingsLoadNotice from '~~/casework-layer/app/components/admin/SettingsLoadNotice.vue';
 import AppCard from '~/components/app/Card.vue';
 import { svgLogoColorModes } from '~/utils/svg-logo-color-modes';
 import { refreshPublicJurisdictionConfigs } from '~/composables/usePublicJurisdictionConfig';
+import { JURISDICTION_NEUTRALS, jurisdictionThemeTokens, normalizeJurisdictionNeutral } from '~/utils/public-theme';
 
 definePageMeta({
     layout: 'dashboard',
     middleware: 'admin'
 });
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const { workspaceRoute, selectedWorkspaceSlug, loadWorkspaces } = useWorkspaceContext();
+const colorMode = useColorMode();
+const { jurisdictionThemeContrast } = useRuntimeConfig().public;
 
 useHead({
     title: computed(() => `${t('admin.settings.branding.label')} - ${t('common.settings')} - beantragt.ai`)
@@ -39,12 +58,14 @@ interface BrandingSectionData {
     /** Optional logo for the dark view of the screen pages (mails, letterhead and print use `logoDataUrl`). */
     logoDarkDataUrl?: string
     logoAlt?: string
+    faviconDataUrl?: string
+    fonts?: StoredBrandingFonts
 }
 
-// Backend PATCH is a MERGE patch: keys absent from the body are never nulled
-// (the server guards each field with array_key_exists). This page edits the
-// color, logo and customCss subset, so the section's neutralColor is left
-// untouched server-side and is not tracked client-side.
+interface BrandingSectionResponse {
+    section: string
+    data: BrandingSectionData
+}
 
 // ── Color State ─────────────────────────────────────────────────
 // `tailwind` is carried for parity with the backend palette-name support; the
@@ -63,6 +84,23 @@ const PRESET_COLORS = [
 
 const primaryColor = ref('#2563eb');
 const secondaryColor = ref('#7c3aed');
+const neutralColor = ref<ReturnType<typeof normalizeJurisdictionNeutral>>();
+const neutralItems = computed(() => JURISDICTION_NEUTRALS.map(value => ({
+    value,
+    label: t(`admin.settings.branding.neutralPalettes.${value}`)
+})));
+const previewStyle = computed(() => {
+    const { light, dark } = jurisdictionThemeTokens({
+        primary: primaryColor.value,
+        secondary: secondaryColor.value,
+        neutral: neutralColor.value
+    }, jurisdictionThemeContrast);
+    return {
+        ...light,
+        ...(colorMode.value === 'dark' ? dark : {}),
+        fontFamily: 'bea-preview-body, var(--font-sans)'
+    };
+});
 const customCss = ref('');
 // "Eigenes CSS" is a closed card that opens by itself when it holds text.
 const customCssOpen = ref(false);
@@ -117,8 +155,22 @@ const darkLogoSentenceKey = computed(() => ({
 const logoAlt = ref('');
 const logoFileInput = ref<HTMLInputElement | null>(null);
 
-// Track initial values for dirty detection
-const initialState = ref({ primary: '', secondary: '', css: '', logo: '', logoDark: '', logoAlt: '' });
+const faviconDataUrl = ref('');
+const faviconError = ref('');
+const faviconFileInput = ref<HTMLInputElement | null>(null);
+const readingFavicon = ref(false);
+const serverKnowsFavicon = ref(false);
+const fontDrafts = ref(brandingFontDrafts());
+const storedFonts = shallowRef<StoredBrandingFonts | undefined>();
+const fontUploadsApplied = ref(false);
+const fontErrors = ref<Record<string, string>>({});
+const selectingFonts = reactive({ heading: false, body: false });
+const isReadingFiles = computed(() => readingFavicon.value || selectingFonts.heading || selectingFonts.body);
+const fontSignature = computed(() => brandingFontDraftSignature(fontDrafts.value));
+const fontLabels = { heading: 'fontHeading', body: 'fontBody' } as const;
+
+// Track initial values for dirty detection.
+const initialState = ref({ primary: '', secondary: '', neutral: neutralColor.value, css: '', logo: '', logoDark: '', logoAlt: '', favicon: '', fonts: '' });
 
 // A refused load shows its reason without retry and without the form; a page
 // that never loaded has nothing to lose, so the leave guard stays quiet.
@@ -136,10 +188,14 @@ const isDirty = computed(() => {
     if (!settingsLoaded.value) return false;
     return primaryColor.value !== initialState.value.primary
       || secondaryColor.value !== initialState.value.secondary
+      || neutralColor.value !== initialState.value.neutral
       || customCss.value !== initialState.value.css
       || logoDataUrl.value !== initialState.value.logo
       || logoDarkDataUrl.value !== initialState.value.logoDark
-      || logoAlt.value !== initialState.value.logoAlt;
+      || logoAlt.value !== initialState.value.logoAlt
+      || faviconDataUrl.value !== initialState.value.favicon
+      || fontSignature.value !== initialState.value.fonts
+      || fontUploadsApplied.value;
 });
 
 const isSaving = ref(false);
@@ -162,9 +218,10 @@ const TAILWIND_PALETTES = new Set([
     'pink', 'rose'
 ]);
 
-const colorErrors = reactive<{ primary: string | undefined, secondary: string | undefined }>({
+const colorErrors = reactive<Record<'primary' | 'secondary' | 'neutral', string | undefined>>({
     primary: undefined,
-    secondary: undefined
+    secondary: undefined,
+    neutral: undefined
 });
 
 function isValidColor(value: string): boolean {
@@ -178,6 +235,9 @@ watch(primaryColor, () => {
 });
 watch(secondaryColor, () => {
     colorErrors.secondary = undefined;
+});
+watch(neutralColor, () => {
+    colorErrors.neutral = undefined;
 });
 
 // The two colour fields share one layout: label, sentence, picker, hex, presets.
@@ -212,10 +272,13 @@ function takeSnapshot() {
     initialState.value = {
         primary: primaryColor.value,
         secondary: secondaryColor.value,
+        neutral: neutralColor.value,
         css: customCss.value,
         logo: logoDataUrl.value,
         logoDark: logoDarkDataUrl.value,
-        logoAlt: logoAlt.value
+        logoAlt: logoAlt.value,
+        favicon: faviconDataUrl.value,
+        fonts: fontSignature.value
     };
 }
 
@@ -233,7 +296,7 @@ function acceptedLogoFile(event: Event): File | null {
     const file = input.files?.[0];
     input.value = '';
 
-    if (!file) return null;
+    if (!file || isSaving.value) return null;
 
     const allowedTypes = ['image/svg+xml', 'image/png', 'image/jpeg'];
     if (!allowedTypes.includes(file.type)) {
@@ -286,6 +349,90 @@ function removeLogo() {
     logoDarkDataUrl.value = '';
 }
 
+async function handleFaviconChange(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || readingFavicon.value || isSaving.value) return;
+
+    faviconError.value = '';
+    const contentType = file.type || (/\.png$/iu.test(file.name) ? 'image/png' : /\.svg$/iu.test(file.name) ? 'image/svg+xml' : '');
+    if (contentType !== 'image/png' && contentType !== 'image/svg+xml') {
+        faviconError.value = t('admin.settings.branding.faviconTypeError');
+        return;
+    }
+    if (file.size > BRANDING_FAVICON_MAX_BYTES) {
+        faviconError.value = t('admin.settings.branding.faviconSizeError');
+        return;
+    }
+
+    readingFavicon.value = true;
+    try {
+        const source = await new Promise<string | ArrayBuffer | null>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(file.type ? file : file.slice(0, file.size, contentType));
+        });
+        const dataUrl = brandingFaviconDataUrl(source);
+        if (!dataUrl) throw new Error('Invalid favicon');
+        faviconDataUrl.value = dataUrl;
+    } catch {
+        faviconError.value = t('errors.admin.branding.invalidFavicon');
+    } finally {
+        readingFavicon.value = false;
+    }
+}
+
+function removeFavicon() {
+    faviconDataUrl.value = '';
+    faviconError.value = '';
+    focusField('branding-favicon-upload');
+}
+
+function updateFontDraft(role: BrandingFontRole, draft: BrandingFontDraft) {
+    fontDrafts.value[role] = draft;
+    const region = `fonts.${role}`;
+    fontErrors.value = Object.fromEntries(Object.entries(fontErrors.value).filter(([field]) => field !== 'fonts' && field !== region && !field.startsWith(`${region}.`)));
+}
+
+function validateFonts(): string | undefined {
+    const errors: Record<string, string> = {};
+    for (const role of BRANDING_FONT_ROLES) {
+        const { name, cuts } = fontDrafts.value[role];
+        const field = `fonts.${role}`;
+        if (!name && cuts.length) {
+            errors[`${field}.family`] = t('admin.settings.branding.fontNameRequired');
+        } else if (name && !validBrandingFontFamily(name)) {
+            errors[`${field}.family`] = t('admin.settings.branding.fontNameInvalid');
+        } else if (name && !cuts.length) {
+            errors[`${field}.faces`] = t('admin.settings.branding.fontCutsRequired');
+        }
+        const slots = new Set<string>();
+        cuts.forEach((cut, index) => {
+            const slot = brandingFontSlot(cut);
+            if (slots.has(slot)) errors[`${field}.faces.${index}`] = t('admin.settings.branding.fontDuplicateCut');
+            slots.add(slot);
+        });
+    }
+    fontErrors.value = errors;
+    return Object.keys(errors)[0];
+}
+
+function focusFontError(field: string) {
+    if (field === 'fonts') {
+        focusField('branding-font-heading-name');
+        return;
+    }
+    const [, role, part, index] = field.split('.');
+    if (role !== 'heading' && role !== 'body') return;
+    const prefix = `branding-font-${role}`;
+    const row = index === undefined ? undefined : fontDrafts.value[role].cuts[Number(index)];
+    if (row) focusField(`${prefix}-${row.id}-weight`);
+    else if (part !== 'family' && fontDrafts.value[role].cuts.length < BRANDING_FONT_MAX_FACES) focusField(`${prefix}-upload`);
+    else focusField(`${prefix}-name`);
+}
+
 // ── Load + Save ─────────────────────────────────────────────────
 
 function applySection(data: BrandingSectionData) {
@@ -295,12 +442,18 @@ function applySection(data: BrandingSectionData) {
     if (typeof data.secondaryColor === 'string' && data.secondaryColor) {
         secondaryColor.value = data.secondaryColor;
     }
+    neutralColor.value = normalizeJurisdictionNeutral(data.neutralColor);
     customCss.value = typeof data.customCss === 'string' ? data.customCss : '';
     customCssOpen.value = customCss.value.trim() !== '';
     logoDataUrl.value = typeof data.logoDataUrl === 'string' ? data.logoDataUrl : '';
     serverKnowsLogoDark.value = Object.prototype.hasOwnProperty.call(data, 'logoDarkDataUrl');
     logoDarkDataUrl.value = typeof data.logoDarkDataUrl === 'string' ? data.logoDarkDataUrl : '';
     logoAlt.value = typeof data.logoAlt === 'string' ? data.logoAlt : '';
+    serverKnowsFavicon.value = Object.prototype.hasOwnProperty.call(data, 'faviconDataUrl');
+    faviconDataUrl.value = brandingFaviconDataUrl(data.faviconDataUrl) ?? '';
+    storedFonts.value = data.fonts;
+    fontDrafts.value = brandingFontDrafts(data.fonts);
+    fontUploadsApplied.value = false;
 }
 
 async function loadSettings() {
@@ -321,7 +474,7 @@ async function loadSettings() {
     }
 
     try {
-        const response = await staffFetch<{ section: string, data: BrandingSectionData }>(
+        const response = await staffFetch<BrandingSectionResponse>(
             `/api/admin/jurisdictions/${slug}/settings/branding`
         );
         applySection(response.data || {});
@@ -341,27 +494,34 @@ function applyColorFieldError(field: string | null, detail: string | null): bool
     const message = detail || t('admin.settings.branding.colorInvalid');
     if (field === 'primaryColor') {
         colorErrors.primary = message;
-        focusColorInput('settings-branding-primaryColor');
+        focusField('settings-branding-primaryColor');
         return true;
     }
     if (field === 'secondaryColor') {
         colorErrors.secondary = message;
-        focusColorInput('settings-branding-secondaryColor');
+        focusField('settings-branding-secondaryColor');
+        return true;
+    }
+    if (field === 'neutralColor') {
+        colorErrors.neutral = message;
+        focusField('settings-branding-neutralColor');
         return true;
     }
     return false;
 }
 
-function focusColorInput(id: string) {
+function focusField(id: string) {
     nextTick(() => {
-        if (!import.meta.client) return;
         document.getElementById(id)?.focus();
     });
 }
 
 async function handleSave() {
+    if (isSaving.value || isReadingFiles.value || !isDirty.value) return;
+    const firstFontError = validateFonts();
     colorErrors.primary = undefined;
     colorErrors.secondary = undefined;
+    colorErrors.neutral = undefined;
 
     let hasError = false;
     if (!isValidColor(primaryColor.value)) {
@@ -373,9 +533,13 @@ async function handleSave() {
         hasError = true;
     }
     if (hasError) {
-        focusColorInput(colorErrors.primary
+        focusField(colorErrors.primary
             ? 'settings-branding-primaryColor'
             : 'settings-branding-secondaryColor');
+        return;
+    }
+    if (firstFontError) {
+        focusFontError(firstFontError);
         return;
     }
 
@@ -389,28 +553,63 @@ async function handleSave() {
         return;
     }
 
+    const endpoint = `/api/admin/jurisdictions/${slug}/settings/branding`;
     isSaving.value = true;
-
+    let uploading: { field: string, file: string } | undefined;
+    let focusAfterSave: (() => void) | undefined;
     try {
-        const response = await staffFetch<{ section: string, data: BrandingSectionData }>(
-            `/api/admin/jurisdictions/${slug}/settings/branding`,
+        for (const role of BRANDING_FONT_ROLES) {
+            const draft = fontDrafts.value[role];
+            for (const [index, cut] of draft.cuts.entries()) {
+                if (!cut.file || cut.hash) continue;
+                uploading = { field: `fonts.${role}.faces.${index}`, file: cut.file.name };
+                const descriptor = brandingFontUploadDescriptor(storedFonts.value ?? {}, fontDrafts.value, role, cut);
+                if (!descriptor) throw new Error('No available font assignment');
+                const body = new FormData();
+                body.set('file', cut.file);
+                body.set('role', role);
+                body.set('family', storedFonts.value?.[role]?.family ?? draft.name.trim());
+                body.set('weight', String(descriptor.weight));
+                body.set('style', descriptor.style);
+
+                const response = await staffFetch<BrandingSectionResponse>(`${endpoint}/fonts`, { method: 'POST', body });
+                fontUploadsApplied.value = true;
+                storedFonts.value = response.data.fonts;
+                const face = storedFonts.value?.[role]?.faces.find(face => brandingFontSlot(face) === brandingFontSlot(descriptor));
+                if (!face || !BRANDING_FONT_HASH_PATTERN.test(face.hash)) throw new Error('Font upload did not return an assignment');
+                cut.hash = face.hash;
+            }
+        }
+        uploading = undefined;
+        const response = await staffFetch<BrandingSectionResponse>(
+            endpoint,
             {
                 method: 'PATCH',
                 body: {
                     data: {
                         primaryColor: primaryColor.value,
                         secondaryColor: secondaryColor.value,
+                        ...(neutralColor.value && neutralColor.value !== initialState.value.neutral
+                            ? { neutralColor: neutralColor.value }
+                            : {}),
                         customCss: customCss.value,
                         logoDataUrl: logoDataUrl.value,
                         ...(serverKnowsLogoDark.value || logoDarkDataUrl.value !== initialState.value.logoDark
                             ? { logoDarkDataUrl: logoDarkDataUrl.value }
                             : {}),
-                        logoAlt: logoAlt.value.trim()
+                        logoAlt: logoAlt.value.trim(),
+                        ...(serverKnowsFavicon.value || faviconDataUrl.value !== initialState.value.favicon
+                            ? { faviconDataUrl: faviconDataUrl.value }
+                            : {}),
+                        ...(storedFonts.value !== undefined || fontSignature.value !== initialState.value.fonts
+                            ? { fonts: brandingFontAssignments(fontDrafts.value) }
+                            : {})
                     }
                 }
             }
         );
         applySection(response.data || {});
+        faviconError.value = '';
         takeSnapshot();
         // Header and sidebar read the public config: take the saved logo and colours at once (glogo6).
         void refreshPublicJurisdictionConfigs(slug);
@@ -421,22 +620,34 @@ async function handleSave() {
             color: 'success'
         });
     } catch (e: unknown) {
-        const { status, field, detail } = parseSettingsError(e);
+        const { status, field, detail, code } = parseSettingsError(e);
 
         if (status === 401) {
             return;
         }
 
-        if (applyColorFieldError(field, detail)) return;
-
-        toast.add({
-            title: t('admin.settings.branding.saveError'),
-            description: detail || undefined,
-            icon: 'i-lucide-circle-x',
-            color: 'error'
-        });
+        const message = code?.startsWith('errors.admin.branding.') && te(code) ? t(code) : undefined;
+        if (status === 403) {
+            toast.add({ title: t('admin.settings.branding.savePermissionError'), color: 'error' });
+        } else if (field === 'faviconDataUrl' || code === 'errors.admin.branding.invalidFavicon') {
+            faviconError.value = message ?? t('errors.admin.branding.invalidFavicon');
+            focusAfterSave = () => focusField('branding-favicon-upload');
+        } else if (uploading || field === 'fonts' || (field && /^fonts\.(?:heading|body)(?:$|\.)/u.test(field))) {
+            const target = uploading && !field?.endsWith('.family') ? uploading.field : field!;
+            fontErrors.value[target] = message ?? (uploading
+                ? t('admin.settings.branding.fontUploadFailed', { file: uploading.file })
+                : t('admin.settings.branding.saveError'));
+            focusAfterSave = () => focusFontError(target);
+        } else if (!applyColorFieldError(field, detail)) {
+            toast.add({
+                title: t('admin.settings.branding.saveError'),
+                icon: 'i-lucide-circle-x',
+                color: 'error'
+            });
+        }
     } finally {
         isSaving.value = false;
+        focusAfterSave?.();
     }
 }
 
@@ -497,7 +708,10 @@ onMounted(() => {
         class="w-full min-w-0 max-w-3xl lg:col-span-2"
         data-testid="branding-form-card"
       >
-        <div class="space-y-8">
+        <fieldset
+          :disabled="isSaving"
+          class="min-w-0 space-y-8"
+        >
           <!-- Logo: the one logo where it stands in light and in dark mode -->
           <section
             class="space-y-4"
@@ -640,6 +854,100 @@ onMounted(() => {
             </UFormField>
           </section>
 
+          <section
+            aria-labelledby="branding-favicon-heading"
+            class="space-y-3"
+          >
+            <h3
+              id="branding-favicon-heading"
+              class="text-sm font-semibold text-highlighted"
+            >
+              {{ t('admin.settings.branding.favicon') }}
+            </h3>
+            <p class="text-sm text-muted">
+              {{ t('admin.settings.branding.faviconPlace') }}
+            </p>
+            <div
+              v-if="faviconDataUrl"
+              class="grid grid-cols-2 gap-4"
+              aria-hidden="true"
+            >
+              <div
+                v-for="background in ['bg-white', 'bg-neutral-900']"
+                :key="background"
+                class="flex h-16 items-center justify-center gap-3 rounded-md ring ring-default"
+                :class="background"
+              >
+                <img
+                  :src="faviconDataUrl"
+                  alt=""
+                  width="16"
+                  height="16"
+                  class="size-4 object-contain"
+                >
+                <img
+                  :src="faviconDataUrl"
+                  alt=""
+                  width="32"
+                  height="32"
+                  class="size-8 object-contain"
+                >
+              </div>
+            </div>
+            <p
+              v-else
+              class="text-sm text-muted"
+            >
+              {{ t('admin.settings.branding.noFavicon') }}
+            </p>
+            <input
+              ref="faviconFileInput"
+              type="file"
+              accept=".png,.svg,image/png,image/svg+xml"
+              class="hidden"
+              data-testid="branding-favicon-input"
+              @change="handleFaviconChange"
+            >
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                id="branding-favicon-upload"
+                icon="i-lucide-upload"
+                color="neutral"
+                variant="outline"
+                :disabled="readingFavicon"
+                :aria-invalid="faviconError ? 'true' : undefined"
+                :aria-describedby="faviconError ? 'branding-favicon-hint branding-favicon-error' : 'branding-favicon-hint'"
+                @click="faviconFileInput?.click()"
+              >
+                {{ t('admin.settings.branding.uploadFavicon') }}
+              </UButton>
+              <UButton
+                v-if="faviconDataUrl"
+                color="neutral"
+                variant="ghost"
+                :disabled="readingFavicon"
+                data-testid="branding-favicon-remove"
+                @click="removeFavicon"
+              >
+                {{ t('common.remove') }}
+              </UButton>
+            </div>
+            <p
+              id="branding-favicon-hint"
+              class="text-sm text-muted"
+            >
+              {{ t('admin.settings.branding.faviconHint') }}
+            </p>
+            <p
+              v-if="faviconError"
+              id="branding-favicon-error"
+              role="alert"
+              class="mt-2 text-sm text-error"
+            >
+              {{ faviconError }}
+            </p>
+          </section>
+
           <!-- Colours: one field per colour, presets as swatches -->
           <section
             class="space-y-4"
@@ -709,6 +1017,56 @@ onMounted(() => {
                 {{ slot.error }}
               </p>
             </UFormField>
+            <UFormField
+              :label="t('admin.settings.branding.neutralColor')"
+              :description="t('admin.settings.branding.neutralColorDescription')"
+              :error="colorErrors.neutral"
+              name="neutralColor"
+            >
+              <USelect
+                id="settings-branding-neutralColor"
+                v-model="neutralColor"
+                :items="neutralItems"
+                :placeholder="t('admin.settings.branding.neutralColorDefault')"
+                class="w-48"
+              />
+            </UFormField>
+          </section>
+
+          <section
+            aria-labelledby="branding-fonts-heading"
+            class="space-y-4"
+          >
+            <div class="space-y-1">
+              <h3
+                id="branding-fonts-heading"
+                class="text-sm font-semibold text-highlighted"
+              >
+                {{ t('admin.settings.branding.fonts') }}
+              </h3>
+              <p class="text-sm text-muted">
+                {{ t('admin.settings.branding.fontsLicense') }}
+              </p>
+              <p
+                v-if="fontErrors.fonts"
+                role="alert"
+                class="mt-2 text-sm text-error"
+              >
+                {{ fontErrors.fonts }}
+              </p>
+            </div>
+            <BrandingFontFamily
+              v-for="role in BRANDING_FONT_ROLES"
+              :key="role"
+              v-bind="{ slot: role }"
+              :label="t(`admin.settings.branding.${fontLabels[role]}`)"
+              :model-value="fontDrafts[role]"
+              :slug="selectedWorkspaceSlug"
+              :errors="fontErrors"
+              :disabled="isSaving"
+              @update:model-value="updateFontDraft(role, $event)"
+              @selecting="selectingFonts[role] = $event"
+            />
           </section>
 
           <!-- Eigenes CSS: a closed part of the card, open by itself when CSS is stored -->
@@ -747,12 +1105,12 @@ onMounted(() => {
               </div>
             </template>
           </UCollapsible>
-        </div>
+        </fieldset>
 
         <template #footer>
           <UButton
             :loading="isSaving"
-            :disabled="!isDirty"
+            :disabled="!isDirty || isSaving || isReadingFiles"
             data-testid="branding-save"
             @click="handleSave"
           >
@@ -773,8 +1131,9 @@ onMounted(() => {
           <div
             inert
             aria-hidden="true"
-            class="space-y-4"
-            :style="{ '--ui-primary': primaryColor }"
+            class="space-y-4 rounded-md border border-default bg-default p-3 text-default"
+            :class="colorMode.value === 'dark' ? 'dark' : 'light'"
+            :style="previewStyle"
             data-testid="branding-preview"
           >
             <div class="border-b border-default pb-3">
@@ -802,7 +1161,10 @@ onMounted(() => {
               </span>
               <MunicipalityBrand v-else />
             </div>
-            <p class="text-base font-semibold text-highlighted">
+            <p
+              class="text-base font-semibold text-highlighted"
+              style="font-family: bea-preview-heading, var(--bea-installation-font-heading, var(--font-sans))"
+            >
               {{ t('admin.settings.branding.previewTitle') }}
             </p>
             <UFormField :label="t('admin.settings.branding.previewFirstName')">
@@ -815,6 +1177,7 @@ onMounted(() => {
             <UCheckbox
               :model-value="true"
               :label="t('admin.settings.branding.previewConsent')"
+              color="secondary"
               tabindex="-1"
             />
             <UButton

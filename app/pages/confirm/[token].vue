@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import SubmissionReceipt from '~/components/citizen/SubmissionReceipt.vue';
 import { readSubmissionReceipt, type SubmissionReceipt as Receipt } from '#shared/submission-receipt';
@@ -22,6 +23,7 @@ interface ConfirmResponse {
 }
 
 const { t } = useI18n();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 const state = ref<ConfirmationState>('loading');
 const confirmation = ref<ConfirmResponse | null>(null);
@@ -38,6 +40,7 @@ const { config: urlJurisdictionConfig } = usePublicJurisdictionConfig(urlJurisdi
 const confirmedJurisdiction = computed(() => normalizePublicJurisdictionSlug(confirmation.value?.jurisdictionSlug));
 usePublicPrimaryTheme(confirmedJurisdiction);
 const publicWorkspace = computed(() => ({
+    singleJurisdiction,
     jurisdictionSlug: urlJurisdictionConfig.value
         ? urlJurisdiction.value
         : confirmedJurisdiction.value

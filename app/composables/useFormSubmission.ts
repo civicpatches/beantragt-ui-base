@@ -1,38 +1,33 @@
 import { toValue, type MaybeRefOrGetter, type Ref } from 'vue';
 import { readSubmissionReceipt, type SubmissionReceipt } from '#shared/submission-receipt';
 import type {
-    ApplicationAttachmentUpload,
     FormAddressValue,
     FormField,
     FormSchema,
     ProfileConsentOffers
 } from '~/types/form';
-import { duplicateCrmKeys, fieldUsesDefaultFormatRule, getLocalizedFormFieldLabel, getLocalizedFormSectionDescription, validateFormFieldValue } from '~/utils/form-schema';
-import { isCurrencyField, withCanonicalCurrencyAmounts } from '~/utils/form-currency';
+import { duplicateCrmKeys, getLocalizedFormFieldLabel, getLocalizedFormSectionDescription } from '~/utils/form-schema';
+import { withCanonicalCurrencyAmounts } from '~/utils/form-currency';
 import { sectionIsShown } from '~/utils/form-section-visibility';
-import { fileFieldMaxFiles, fileFieldMaxSizeBytes } from '~/utils/attachment-limits';
+import { isAttachmentUpload, validateFileField, type ClaimableAttachmentUpload } from '~/utils/form-attachment-validation';
 import { localeOrDefault } from '~/utils/locale-routing';
-import { formatFileSize as formatFileSizeIn } from '~/utils/file-size';
+import { useFieldValidation } from '~/composables/useFieldValidation';
 import type { DeliveryRoute, PublicSchemaDeliveryOffer } from '~/types/delivery';
 import { deliveryOfferHasChoice, UNCONFIGURED_DELIVERY_OFFER } from '~/utils/delivery-offer';
 import { copyFormValueOrigins, formFieldWasEdited, isUntouchedFormDefault, restoreFormFieldOrigin } from '~/utils/form-value-origin';
 import { profileDateValue, profileOptionValue, profilePropertyForPrefillField, splitStreetAndHouseNumber, type ApplicantPrefillProfile } from '~/utils/profile-prefill';
 import {
+    hasSubmissionLogin,
     isValidSubmissionEmail,
     normalizeSubmissionEmail,
     resolveSubmissionIdentityRequirements,
+    SUBMISSION_STAFF_ROLES,
     submissionConfirmationRecipient,
     supplementalApplicationData,
     supplementalIdentityData,
     type SubmissionIdentityData,
     type SubmissionIdentityRequirements
 } from '~/utils/submission-identity';
-
-const STAFF_SUBMISSION_ROLES = new Set(['administrator', 'department_admin', 'case_worker', 'service_account', 'nuxt_service']);
-const AUTH_PROVIDER_ALIASES: Record<string, string> = {
-    bundid_mock: 'bundid'
-};
-type ClaimableAttachmentUpload = ApplicationAttachmentUpload & { claimToken: string };
 
 interface ApplicantPrefillResponse {
     profile?: ApplicantPrefillProfile | null
@@ -172,15 +167,6 @@ const IDENTITY_FIELD_ANCHOR_SUFFIX: Record<string, string> = {
 };
 export const PRIVACY_CONSENT_ANCHOR_ID = 'form-privacy-consent';
 
-/**
- * Formats whose error names the rule, for example "5 Ziffern". Only used
- * while the field keeps the product's own rule for that format.
- */
-const FORMAT_RULE_MESSAGE_KEYS: Partial<Record<NonNullable<FormField['format']>, string>> = {
-    postal_code: 'form.formatRule.postalCode'
-};
-const FORMAT_RULE_ISSUE_CODES = new Set(['minLength', 'maxLength', 'format', 'pattern']);
-
 const DEFAULT_IDENTITY_REQUIREMENTS: SubmissionIdentityRequirements = {
     show: false,
     fullName: 'none',
@@ -207,17 +193,19 @@ export function useFormSubmission(options: {
     deliveryOffer?: MaybeRefOrGetter<PublicSchemaDeliveryOffer | null | undefined>
     /** The caller renders the privacy error at the checkbox. */
     inlinePrivacyConsentError?: boolean
+    /** Distinguish identity controls in multiple forms on the same page. */
+    identityAnchorId?: string
 }) {
     const { t, locale } = useI18n();
     const { resolveApiErrorMessage } = useApiErrorMessage();
     const auth = useAuth();
 
+    const identityAnchorId = options.identityAnchorId ?? SUBMISSION_IDENTITY_ANCHOR_ID;
     const schemaIdRef = computed(() => (typeof options.schemaId === 'string' ? options.schemaId : options.schemaId.value));
 
     const formData = ref<Record<string, unknown>>({});
     const isSubmitting = ref(false);
     const submitError = ref<string | null>(null);
-    const fieldErrors = ref<Record<string, string>>({});
     const identityData = ref<SubmissionIdentityData>({ fullName: '', email: '' });
     const identityErrors = ref<Record<string, string>>({});
     const validationSummary = ref<FormValidationSummaryItem[]>([]);
@@ -235,7 +223,8 @@ export function useFormSubmission(options: {
     const contactOffer = computed(() => offers.value?.contact ?? null);
     const bankOffer = computed(() => contactOffer.value ? offers.value?.bank ?? null : null);
 
-    // Store the offer ID at opt-in time. Drafts and later offers never grant consent.
+    // An opt-in applies to exactly the offer that was shown.
+    // Drafts and later offers never grant consent.
     const acceptedContactId = ref<string | null>(null);
     const acceptedBankId = ref<string | null>(null);
     const profileConsent = computed({
@@ -273,8 +262,7 @@ export function useFormSubmission(options: {
         : DEFAULT_IDENTITY_REQUIREMENTS
     );
     const authRoles = computed(() => auth.user.value?.roles || []);
-    const isStaffSession = computed(() => auth.authenticated.value && authRoles.value.some(role => STAFF_SUBMISSION_ROLES.has(role)));
-    const isCitizenSession = computed(() => auth.authenticated.value && !isStaffSession.value);
+    const isStaffSession = computed(() => auth.authenticated.value && authRoles.value.some(role => SUBMISSION_STAFF_ROLES.has(role)));
 
     // Delivery route. The citizen is asked only when the form
     // offers more than one route and the session is no staff session; the
@@ -293,15 +281,10 @@ export function useFormSubmission(options: {
         }
         if (!route || !routes.includes(route)) deliveryRoute.value = deliveryOffer.value.default ?? routes[0] ?? null;
     }, { immediate: true, flush: 'sync' });
-    const authenticatedProvider = computed(() => normalizeAuthProvider(auth.user.value?.auth_provider));
-    const submitBlockedByAuth = computed(() => {
-        const requirements = identityRequirements.value;
-        if (requirements.authMode !== 'required') return false;
-        if (!isCitizenSession.value) return true;
-
-        const allowed = new Set(requirements.providers.map(normalizeAuthProvider));
-        return allowed.size === 0 || !allowed.has(authenticatedProvider.value);
-    });
+    const loggedInForSubmission = computed(() =>
+        hasSubmissionLogin(identityRequirements.value, auth.authenticated.value, auth.user.value)
+    );
+    const submitBlockedByAuth = computed(() => identityRequirements.value.authMode === 'required' && !loggedInForSubmission.value);
     let prefetchedProfileOwnerId: string | null = null;
     // Profiles are kept per Stelle: the prefill comes from the profile of the
     // Stelle this form belongs to, so a cached profile is valid for one form.
@@ -470,34 +453,16 @@ export function useFormSubmission(options: {
         { immediate: true }
     );
 
-    function normalizeAuthProvider(value: unknown): string {
-        if (typeof value !== 'string') return 'unknown';
-        const provider = value.trim().toLowerCase();
-        if (!provider) return 'unknown';
-        return AUTH_PROVIDER_ALIASES[provider] || provider;
-    }
-
     function buildVisibleFormData(formSchema: FormSchema): Record<string, unknown> {
         const visibleData: Record<string, unknown> = {};
         for (const section of formSchema.sections) {
             for (const field of section.fields) {
-                if (!isFieldVisible(field.id)) continue;
+                if (field.computed || !isFieldVisible(field.id)) continue;
                 if (field.type === 'file') continue;
                 visibleData[field.id] = submissionData.value[field.id];
             }
         }
         return visibleData;
-    }
-
-    function isAttachmentUpload(value: unknown): value is ClaimableAttachmentUpload {
-        return Boolean(
-            value
-            && typeof value === 'object'
-            && !Array.isArray(value)
-            && typeof (value as ApplicationAttachmentUpload).attachmentId === 'string'
-            && typeof (value as ApplicationAttachmentUpload).claimToken === 'string'
-            && typeof (value as ApplicationAttachmentUpload).fieldId === 'string'
-        );
     }
 
     function attachmentUploadsForField(fieldId: string): ClaimableAttachmentUpload[] {
@@ -510,7 +475,7 @@ export function useFormSubmission(options: {
         for (const section of formSchema.sections) {
             for (const field of section.fields) {
                 if (field.type !== 'file') continue;
-                if (!isFieldVisible(field.id)) continue;
+                if (field.computed || !isFieldVisible(field.id)) continue;
                 for (const attachment of attachmentUploadsForField(field.id)) {
                     claims.push({
                         fieldId: field.id,
@@ -547,51 +512,6 @@ export function useFormSubmission(options: {
         return errors;
     }
 
-    function formatRuleMessage(field: FormField, label: string): string | null {
-        const key = field.format ? FORMAT_RULE_MESSAGE_KEYS[field.format] : undefined;
-        if (!key || !fieldUsesDefaultFormatRule(field)) return null;
-        return t(key, { label });
-    }
-
-    function formatValidationError(field: FormField, issue: ReturnType<typeof validateFormFieldValue>[number]): string {
-        const label = getLocalizedFormFieldLabel(field, locale.value);
-        if (FORMAT_RULE_ISSUE_CODES.has(issue.code)) {
-            const ruleMessage = formatRuleMessage(field, label);
-            if (ruleMessage) return ruleMessage;
-        }
-        switch (issue.code) {
-            case 'required':
-                return t('form.requiredField', { label });
-            case 'minLength':
-                return t('form.minLengthField', { label, value: issue.value });
-            case 'maxLength':
-                return t('form.maxLengthField', { label, value: issue.value });
-            case 'min':
-                return t('form.minValueField', { label, value: issue.value });
-            case 'max':
-                return t('form.maxValueField', { label, value: issue.value });
-            case 'step':
-                return t('form.stepValueField', { label, value: issue.value });
-            case 'number_format':
-                return t('form.currencyFormatField', { label });
-            case 'fileMaxCount':
-                return t('form.fileTooManyWithLimit', { count: issue.value });
-            case 'fileMaxSize':
-                return t('form.fileTooLargeWithLimit', { max: formatFileSize(issue.value ?? 0) });
-            case 'format':
-                return t('form.invalidFormatField', { label });
-            case 'pattern':
-            default:
-                return t('form.invalidField', { label });
-        }
-    }
-
-    function fieldIssues(field: FormField): ReturnType<typeof validateFormFieldValue> {
-        const rawValue = formData.value[field.id];
-        // publishedPatterns: only a schema the citizen page parsed with keepPublishedPatterns carries one.
-        return field.type === 'file' ? validateFileField(field, rawValue) : validateFormFieldValue(field, rawValue, { localizedCurrency: true, publishedPatterns: true });
-    }
-
     function validateForm(): { messages: string[], fieldErrors: Record<string, string> } {
         if (!options.schema.value) {
             return { messages: [t('form.noSchemaLoaded')], fieldErrors: {} };
@@ -601,7 +521,7 @@ export function useFormSubmission(options: {
         const nextFieldErrors: Record<string, string> = {};
         for (const section of options.schema.value.sections) {
             for (const field of section.fields) {
-                if (!isFieldVisible(field.id)) continue;
+                if (field.computed || !isFieldVisible(field.id)) continue;
 
                 for (const issue of fieldIssues(field)) {
                     const message = formatValidationError(field, issue);
@@ -637,44 +557,15 @@ export function useFormSubmission(options: {
             return false;
         }
         const field = fieldById(data.field);
-        if (!field) return false;
+        if (!field || field.computed || !isFieldVisible(field.id)) return false;
 
-        const label = getLocalizedFormFieldLabel(field, locale.value);
-        const issue = typeof data.issue === 'string' ? data.issue : '';
-        let message = t('form.invalidField', { label });
-        if (issue === 'required') {
-            message = t('form.requiredField', { label });
-        } else if (issue === 'option') {
-            message = t('form.invalidOptionField', { label });
-        } else if (issue === 'number_format' || issue === 'number_ambiguous') {
-            const key = isCurrencyField(field)
-                ? 'form.currencyFormatField'
-                : (issue === 'number_format' ? 'form.numberFormatField' : 'form.numberAmbiguousField');
-            message = t(key, { label });
-        }
-        fieldErrors.value = { ...fieldErrors.value, [field.id]: message };
-        submitError.value = message;
+        const code = data.issue;
+        const message = code === 'required' || code === 'option' || code === 'number_format' || code === 'number_ambiguous'
+            ? formatValidationError(field, { code })
+            : t('form.invalidField', { label: getLocalizedFormFieldLabel(field, locale.value) });
+        setSubmitErrors({ [field.id]: message });
+        updateValidationSummary(buildValidationSummary());
         return true;
-    }
-
-    function validateFileField(field: FormField, value: unknown): ReturnType<typeof validateFormFieldValue> {
-        const uploads = Array.isArray(value) ? value.filter(isAttachmentUpload) : [];
-        if (uploads.length === 0) {
-            return field.required ? [{ code: 'required' }] : [];
-        }
-        const maxFiles = fileFieldMaxFiles(field);
-        if (!Array.isArray(value) || uploads.length !== value.length || uploads.length > maxFiles) {
-            return [{ code: 'fileMaxCount', value: maxFiles }];
-        }
-        const maxSizeBytes = fileFieldMaxSizeBytes(field);
-        if (uploads.some(upload => upload.size > maxSizeBytes)) {
-            return [{ code: 'fileMaxSize', value: maxSizeBytes }];
-        }
-        return [];
-    }
-
-    function formatFileSize(size: number): string {
-        return formatFileSizeIn(size, locale.value);
     }
 
     function buildValidationSummary(): FormValidationSummaryItem[] {
@@ -711,27 +602,30 @@ export function useFormSubmission(options: {
         return rest;
     }
 
-    /**
-     * After a failed submit, a field that shows an error is checked again when the person leaves it (focus moves out
-     * of the field's anchor), with the same rules as the submit; its message and the summary follow. Fields without
-     * an error stay quiet, so the form does not turn red before the first submit and nothing is checked while typing.
-     */
+    const { fieldErrors, visibleErrors, liveMessage, fieldIssues, formatValidationError, onNumberEdit, checkOnLeave, setSubmitErrors, resetValidation }
+        = useFieldValidation(formData, fieldById, isFieldVisible, validateFileField, () => {
+            if (validationSummary.value.length) updateValidationSummary(buildValidationSummary());
+        });
+    watch(schemaIdRef, () => {
+        resetValidation();
+        validationSummary.value = [];
+    });
+
+    // Moving between controls of one group is not leaving the field. Identity
+    // inputs keep their separate post-submit behaviour.
     function revalidateOnLeave(event: FocusEvent): void {
         const target = event.target instanceof Element ? event.target : null;
-        const anchor = target?.closest(`[id^="${FORM_FIELD_ANCHOR_PREFIX}"], [id^="${SUBMISSION_IDENTITY_ANCHOR_ID}-"]`);
+        const anchor = target?.closest<HTMLElement>(`[id^="${FORM_FIELD_ANCHOR_PREFIX}"], [id^="${identityAnchorId}-"], .form-field-wrapper[data-field-id]`);
         if (!anchor || (event.relatedTarget instanceof Node && anchor.contains(event.relatedTarget))) return;
-        if (anchor.id.startsWith(FORM_FIELD_ANCHOR_PREFIX)) {
-            const fieldId = anchor.id.slice(FORM_FIELD_ANCHOR_PREFIX.length);
-            const field = fieldById(fieldId);
-            if (!field || !(fieldId in fieldErrors.value)) return;
-            const issue = isFieldVisible(field.id) ? fieldIssues(field)[0] : undefined;
-            fieldErrors.value = withMessage(fieldErrors.value, fieldId, issue ? formatValidationError(field, issue) : null);
-        } else {
-            const key = (Object.keys(IDENTITY_FIELD_ANCHOR_SUFFIX) as ('fullName' | 'email')[])
-                .find(candidate => anchor.id === `${SUBMISSION_IDENTITY_ANCHOR_ID}-${IDENTITY_FIELD_ANCHOR_SUFFIX[candidate]}`);
-            if (!key || !(key in identityErrors.value)) return;
-            identityErrors.value = withMessage(identityErrors.value, key, identityMessage(key));
+        if (anchor.dataset.fieldId || anchor.id.startsWith(FORM_FIELD_ANCHOR_PREFIX)) {
+            const fieldId = anchor.dataset.fieldId || anchor.id.slice(FORM_FIELD_ANCHOR_PREFIX.length);
+            checkOnLeave(fieldId);
+            return;
         }
+        const key = (Object.keys(IDENTITY_FIELD_ANCHOR_SUFFIX) as ('fullName' | 'email')[])
+            .find(candidate => anchor.id === `${identityAnchorId}-${IDENTITY_FIELD_ANCHOR_SUFFIX[candidate]}`);
+        if (!key || !(key in identityErrors.value)) return;
+        identityErrors.value = withMessage(identityErrors.value, key, identityMessage(key));
         if (validationSummary.value.length === 0) return;
         updateValidationSummary(buildValidationSummary());
     }
@@ -750,7 +644,7 @@ export function useFormSubmission(options: {
         // in one summary, in page order: applicant data, fields, consent.
         validateIdentity();
         const validation = validateForm();
-        fieldErrors.value = validation.fieldErrors;
+        setSubmitErrors(validation.fieldErrors);
         privacyConsentError.value = privacyConsent.value ? null : t('form.privacyConsentRequired');
         const summary = buildValidationSummary();
         updateValidationSummary(summary);
@@ -839,12 +733,7 @@ export function useFormSubmission(options: {
      * unless a citizen session with an allowed login owns it
      * (PublicApplicationApiController, submit proxy ownerUuid).
      */
-    const emailConfirmationExpected = computed(() => {
-        const requirements = identityRequirements.value;
-        if (requirements.authMode === 'anonymous' || !isCitizenSession.value) return true;
-        const allowed = new Set(requirements.providers.map(normalizeAuthProvider));
-        return !allowed.has(authenticatedProvider.value);
-    });
+    const emailConfirmationExpected = computed(() => identityRequirements.value.authMode === 'anonymous' || !loggedInForSubmission.value);
 
     const formLength = computed<FormLength>(() => {
         let sections = 0;
@@ -875,7 +764,9 @@ export function useFormSubmission(options: {
         formData,
         isSubmitting,
         submitError,
-        fieldErrors,
+        fieldErrors: visibleErrors,
+        liveMessage,
+        onNumberEdit,
         validationSummary,
         privacyConsentError,
         hasEnteredValues,

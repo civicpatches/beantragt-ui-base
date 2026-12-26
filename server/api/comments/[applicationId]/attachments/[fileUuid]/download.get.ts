@@ -3,6 +3,7 @@
  *
  * Streams a scoped comment attachment download from Drupal.
  */
+import { assertSingleJurisdictionApplication } from '../../../../../utils/citizen-application-scope';
 import { setPrivateNoStore } from '../../../../../utils/request-security';
 
 function headerValue(headers: Record<string, string | string[] | undefined>, name: string): string | undefined {
@@ -17,6 +18,7 @@ export default defineEventHandler(async (event) => {
     const fileUuid = getRouterParam(event, 'fileUuid');
     validateUuid(applicationId, 'applicationId');
     validateUuid(fileUuid, 'fileUuid');
+    await assertSingleJurisdictionApplication(event, applicationId);
 
     const cookieHeader = getHeader(event, 'cookie') || '';
     const apiBase = getDrupalSessionApiBase(event);

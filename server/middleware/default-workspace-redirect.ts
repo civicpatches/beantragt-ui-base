@@ -84,7 +84,7 @@ function redirectQuery(url: URL, workspacePath: string): string {
 
 export default defineEventHandler(async (event) => {
     const config = useRuntimeConfig(event);
-    if (config.public.defaultWorkspace === '') return;
+    if (config.public.singleJurisdiction || config.public.defaultWorkspace === '') return;
 
     const url = getRequestURL(event);
     const base = config.app.baseURL.replace(/\/$/u, '');

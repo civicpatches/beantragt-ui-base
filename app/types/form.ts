@@ -255,10 +255,13 @@ export type FormContextSourceType = typeof FORM_CONTEXT_SOURCE_TYPES[number];
 
 export const FORM_CONTEXT_SOURCE_USAGES = [
     'editor',
-    'citizen_assistant'
+    'citizen_assistant',
+    'casework_agent'
 ] as const;
 
 export type FormContextSourceUsage = typeof FORM_CONTEXT_SOURCE_USAGES[number];
+
+export const MAX_FORM_AGENT_INSTRUCTIONS_LENGTH = 2000;
 
 export interface FormContextSource {
     type: FormContextSourceType
@@ -586,7 +589,10 @@ export interface FormSchema {
     }
     contextSources?: FormContextSource[]
     precheckSchema?: FormPrecheckSchema
+    agentInstructions?: string
 }
+
+export type FormSchemaDefinition = FormSchema;
 
 /**
  * Workflow status values for the form_schema entity's field_workflow_status.

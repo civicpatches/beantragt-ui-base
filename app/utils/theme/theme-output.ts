@@ -16,6 +16,7 @@ import { generateConfig, generateCSS } from './engine/serialize';
 import { resolveShade, THEME_DEFAULTS, type ThemeDoc } from './engine/types';
 import { primaryRamp, resolveColor, themeTokens, toHex, toProductTheme } from './product-theme';
 import { pickPrimaryShade, RAMP_SHADES } from './primary-rule';
+import { JURISDICTION_NEUTRALS, type ThemeContrastSurfaces } from '../public-theme';
 
 /** The fallback chain behind the sans family of any theme (today's `main.css` stack after 'Hanken Grotesk'). */
 export const PRODUCT_FONT_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif';
@@ -49,7 +50,8 @@ export function themeCSS(doc: ThemeDoc): string {
     if (!withChain.includes(`, ${PRODUCT_FONT_FALLBACK};`)) {
         throw new Error(`theme output: the product's font fallback chain could not be written behind --font-sans (the engine's line is now: ${css.match(/^.*--font-sans:.*$/mu)?.[0]?.trim() ?? 'missing'}).`);
     }
-    return withChain;
+    const headingToken = doc.font?.serif ? '--font-serif' : '--font-sans';
+    return `${withChain}\n:root { --bea-installation-font-heading: var(${headingToken}); }\n`;
 }
 
 /** The platform uses the neutral palette until a jurisdiction supplies its configuration. */
@@ -75,6 +77,34 @@ export function platformPrimaryCSS(installation: ThemeDoc): string {
             light: { ...nativeShades, '--ui-primary': primaryToken('light') },
             dark: { '--ui-primary': primaryToken('dark') }
         }
+    }));
+}
+
+/** Keep the palettes reachable when a jurisdiction chooses one at runtime, after Tailwind has pruned its CSS. */
+export function jurisdictionNeutralPaletteCSS(): string {
+    const declarations = JURISDICTION_NEUTRALS.filter(name => name !== 'neutral').flatMap(name =>
+        RAMP_SHADES.map(shade => `  --color-${name}-${shade}: ${resolveShade({ version: 1 }, name, shade)};`)
+    );
+    return `@theme static {\n${declarations.join('\n')}\n}\n`;
+}
+
+/** Resolve the label and page colors against the installation and each selectable neutral ramp at build time. */
+export function jurisdictionThemeContrast(installation: ThemeDoc): Record<string, ThemeContrastSurfaces> {
+    return Object.fromEntries(['installation', ...JURISDICTION_NEUTRALS].map((name) => {
+        const overrides = name === 'installation'
+            ? {}
+            : Object.fromEntries(RAMP_SHADES.map(shade => [
+                `--ui-color-neutral-${shade}`,
+                resolveShade(name === 'neutral' ? { version: 1 } : installation, name, shade)
+            ]).filter((entry): entry is [string, string] => entry[1] !== undefined));
+        function surfaces(mode: 'light' | 'dark') {
+            const tokens = themeTokens(installation, mode);
+            return {
+                label: toHex(resolveColor(installation, tokens['--ui-text-inverted']!, tokens, overrides)!),
+                background: toHex(resolveColor(installation, tokens['--ui-bg']!, tokens, overrides)!)
+            };
+        }
+        return [name, { light: surfaces('light'), dark: surfaces('dark') }];
     }));
 }
 

@@ -4,6 +4,7 @@
  * Same-origin upload proxy for comment attachments. The file is stored by
  * Drupal as a temporary private file and linked when the comment is created.
  */
+import { assertSingleJurisdictionApplication } from '../../../utils/citizen-application-scope';
 import { randomBytes } from 'node:crypto';
 import { readBoundedBodyBytes } from '../../../utils/bounded-body';
 import { createSafeError } from '../../../utils/error-handling';
@@ -84,6 +85,7 @@ export default defineEventHandler(async (event) => {
 
     const cookieHeader = getHeader(event, 'cookie') || '';
     await getAuthenticatedUser(event);
+    await assertSingleJurisdictionApplication(event, applicationId);
 
     const contentLengthHeader = getHeader(event, 'content-length');
     if (contentLengthHeader) {

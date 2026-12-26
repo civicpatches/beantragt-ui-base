@@ -49,7 +49,8 @@ export default defineEventHandler(async (event) => {
             throw safeErrorFromDrupal(
                 response.status,
                 errorBody,
-                'errors.admin.workspaceSettingsSaveFailed'
+                'errors.admin.workspaceSettingsSaveFailed',
+                'workspace'
             );
         }
 

@@ -1,3 +1,4 @@
+import { publicWorkspacePath } from '~/utils/public-form-path';
 import type { PublicOrgNode } from '~/types/org-catalog';
 
 /**
@@ -120,17 +121,18 @@ export function resolveOrgWorkspaceTarget(
     activeJurisdictionSlug: string,
     orgSlug: string | null,
     knownWorkspaceKeys: ReadonlySet<string>,
-    adminSubPath = '/admin'
+    adminSubPath = '/admin',
+    singleJurisdiction = ''
 ): OrgWorkspaceTarget {
     if (!orgSlug) {
         // Reset to jurisdiction level.
         return knownWorkspaceKeys.has(activeJurisdictionSlug)
             ? { workspaceKey: activeJurisdictionSlug, routePath: null }
-            : { workspaceKey: null, routePath: `/${activeJurisdictionSlug}${adminSubPath}` };
+            : { workspaceKey: null, routePath: `${publicWorkspacePath({ jurisdictionSlug: activeJurisdictionSlug, singleJurisdiction })}${adminSubPath}` };
     }
 
     const key = `${activeJurisdictionSlug}/${orgSlug}`;
     return knownWorkspaceKeys.has(key)
         ? { workspaceKey: key, routePath: null }
-        : { workspaceKey: null, routePath: `/${key}${adminSubPath}` };
+        : { workspaceKey: null, routePath: `${publicWorkspacePath({ jurisdictionSlug: activeJurisdictionSlug, organisationSlug: orgSlug, singleJurisdiction })}${adminSubPath}` };
 }

@@ -1,3 +1,4 @@
+import { withSingleJurisdictionQuery } from '../../../../../../../utils/single-jurisdiction-query';
 import { resolveExternalResponseApplicationId } from '../../../../../../../utils/external-response-application';
 import { setPrivateNoStore } from '../../../../../../../utils/request-security';
 
@@ -12,7 +13,7 @@ export default defineEventHandler(async (event) => {
     await getAuthenticatedUser(event);
     const internalId = await resolveExternalResponseApplicationId(event, id);
     const upstream = await drupalSessionRequest(event,
-        `/api/applications/${internalId}/responses/${responseId}/documents/${fileId}/download`, {
+        withSingleJurisdictionQuery(event, `/api/applications/${internalId}/responses/${responseId}/documents/${fileId}/download`), {
             headers: buildDrupalRequestHeaders(event, {
                 accept: 'application/octet-stream',
                 cookieHeader: getHeader(event, 'cookie') || ''

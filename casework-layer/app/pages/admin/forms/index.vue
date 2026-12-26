@@ -310,13 +310,9 @@ const scopeOptions = computed(() => [
     { label: t('admin.forms.publicationScopes.intranet'), value: 'intranet' }
 ]);
 
-const totalApplications = computed(() =>
-    schemas.value.reduce((sum, schema) => sum + getApplicationCount(schema.id), 0)
-);
-
 // Four tiles, all four filter. "Archiviert" replaces the
-// figure "Anträge gesamt" and the line with the archived forms; the total of
-// applications moves into the foot line of the list.
+// figure "Anträge gesamt" and the line with the archived forms; the number of
+// applications of the listed forms is in the foot line of the list.
 const statTiles = computed<StatTile[]>(() => [
     { key: 'all', label: t('admin.forms.statsAll'), value: workingCount.value, icon: 'i-lucide-files', tone: 'neutral', filterable: true },
     { key: 'published', label: t('admin.forms.statsPublished'), value: schemas.value.filter(schema => schema.status === 'published').length, icon: 'i-lucide-globe', tone: 'success', filterable: true },
@@ -403,7 +399,7 @@ onMounted(() => {
     }, { immediate: true, flush: 'post' });
 });
 
-async function showImportedSchema(result: { workspaceId: string, workspaceKey: string, entityId: string }) {
+async function showImportedSchema(result: { workspaceId: string, workspaceKey: string, entityId: string, hasSummary?: boolean }) {
     const isActiveWorkspace = () => currentWorkspace.value?.id === result.workspaceId
       && currentWorkspace.value?.key === result.workspaceKey;
     if (!isActiveWorkspace()) return;
@@ -414,7 +410,9 @@ async function showImportedSchema(result: { workspaceId: string, workspaceKey: s
     if (!isActiveWorkspace()) return;
 
     selectSchemaPage(result.entityId);
-    toast.add({ title: t('admin.forms.schemaFileImport.success'), color: 'success' });
+    if (!result.hasSummary) {
+        toast.add({ title: t('admin.forms.schemaFileImport.success'), color: 'success' });
+    }
 }
 
 const hasActiveFilters = computed(() =>
@@ -442,15 +440,16 @@ function getApplicationsLabel(schemaId: string): string {
     return t(count === 1 ? 'admin.forms.applicationSingular' : 'admin.forms.applications');
 }
 
-// The foot line under the list, "7 Formulare · 30 Anträge"
-// (the second part only once the counts loaded); with several pages the range.
+// The foot line under the list, "7 Formulare · 30 Anträge", both for the forms
+// that match the filters (the second part only once the counts loaded); with
+// several pages the range.
 const footLine = computed(() => {
     const total = filteredSchemas.value.length;
     const first = pageCount.value > 1
         ? t('admin.forms.showing', { from: (page.value - 1) * PAGE_SIZE + 1, to: Math.min(page.value * PAGE_SIZE, total), total })
         : t('admin.forms.formCount', { count: total }, total);
     if (!applicationCountsLoaded.value || applicationCountsFailed.value) return first;
-    const applications = totalApplications.value;
+    const applications = filteredSchemas.value.reduce((sum, schema) => sum + getApplicationCount(schema.id), 0);
     return `${first} · ${t('admin.forms.applicationTotal', { count: applications }, applications)}`;
 });
 

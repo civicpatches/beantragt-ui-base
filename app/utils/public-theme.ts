@@ -1,4 +1,4 @@
-import { pickPrimaryShade, type RampShade } from './theme/primary-rule';
+import { pickPrimaryShade, RAMP_SHADES, type RampShade } from './theme/primary-rule';
 
 type TailwindShade = '50' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800' | '900' | '950';
 
@@ -12,6 +12,16 @@ const HEX_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const DARK_MODE_INVERTED_TEXT = '#0f172a';
 /** Label of solid primary controls in light mode (Nuxt UI `--ui-text-inverted`), also the light page background. */
 const LIGHT_MODE_INVERTED_TEXT = '#ffffff';
+
+export const JURISDICTION_NEUTRALS = ['slate', 'gray', 'zinc', 'neutral', 'stone'] as const;
+type JurisdictionNeutral = typeof JURISDICTION_NEUTRALS[number];
+type ThemeMode = 'light' | 'dark';
+export type ThemeContrastSurfaces = Record<ThemeMode, { label: string, background: string }>;
+type ThemeContrastByNeutral = Partial<Record<JurisdictionNeutral | 'installation', ThemeContrastSurfaces>>;
+
+export function normalizeJurisdictionNeutral(value: unknown): JurisdictionNeutral | undefined {
+    return JURISDICTION_NEUTRALS.find(name => name === value);
+}
 
 /** Named tenant house colours and the base hex values used to mix their ramps. */
 const TAILWIND_BASE_COLORS: Record<string, string> = {
@@ -128,6 +138,37 @@ function shadeValue(baseColor: string, shade: TailwindShade): string {
     return mix ? `color-mix(in srgb, ${baseColor} ${mix})` : baseColor;
 }
 
+function addAccent(
+    light: Record<string, string>,
+    dark: Record<string, string>,
+    role: 'primary' | 'secondary',
+    baseColor: string,
+    surfaces?: ThemeContrastSurfaces
+) {
+    for (const shade of RAMP_SHADES) {
+        const value = shadeValue(baseColor, String(shade) as TailwindShade);
+        light[`--ui-color-${role}-${shade}`] = value;
+        light[`--color-${role}-${shade}`] = value;
+    }
+
+    const ramp = houseRamp(baseColor);
+    const lightShade = surfaces
+        ? pickPrimaryShade({ ramp, preferred: 500, ...surfaces.light }).shade
+        : Number(lightModePrimaryShade(baseColor));
+    const darkShade = surfaces
+        ? pickPrimaryShade({ ramp, preferred: 500, ...surfaces.dark }).shade
+        : Number(darkModePrimaryShade(baseColor));
+    light[`--ui-${role}`] = lightShade === 500 ? baseColor : `var(--ui-color-${role}-${lightShade})`;
+    dark[`--ui-${role}`] = darkShade === 500 ? baseColor : `var(--ui-color-${role}-${darkShade})`;
+}
+
+function themeCSS(light: Record<string, string>, dark: Record<string, string>): string {
+    const block = (selector: string, tokens: Record<string, string>) => Object.keys(tokens).length
+        ? `${selector} {\n${Object.entries(tokens).map(([name, value]) => `${name}: ${value};`).join('\n')}\n}`
+        : '';
+    return [block('html:root', light), block('html.dark:root', dark)].filter(Boolean).join('\n');
+}
+
 /**
  * Generate primary variables from the tenant's colour or the fallback. Adjust the shade in each mode
  * until the label reaches 4.5:1 contrast. If neither input is a valid colour, keep the theme's primary.
@@ -135,25 +176,39 @@ function shadeValue(baseColor: string, shade: TailwindShade): string {
 export function generatePrimaryThemeCSS(primary: unknown, fallback: unknown = null): string {
     const baseColor = normalizeThemeColor(primary) || normalizeThemeColor(fallback);
     if (!baseColor) return '';
-    const shadeVars = (Object.keys(SHADE_MIXES) as TailwindShade[])
-        .map((shade) => {
-            const value = shadeValue(baseColor, shade);
-            return `--ui-color-primary-${shade}: ${value};\n--color-primary-${shade}: ${value};`;
-        })
-        .join('\n');
-
-    const lightShade = lightModePrimaryShade(baseColor);
-    const lightPrimary = lightShade === '500' ? baseColor : `var(--ui-color-primary-${lightShade})`;
-    const darkShade = darkModePrimaryShade(baseColor);
-    const darkPrimary = darkShade === '500' ? baseColor : `var(--ui-color-primary-${darkShade})`;
-
-    return `
-html:root {
-${shadeVars}
---ui-primary: ${lightPrimary};
+    const light = {};
+    const dark = {};
+    addAccent(light, dark, 'primary', baseColor);
+    return themeCSS(light, dark);
 }
-html.dark:root {
---ui-primary: ${darkPrimary};
+
+/** Shared tokens for the document style and the scoped draft preview. */
+export function jurisdictionThemeTokens(
+    theme?: { primary?: unknown, secondary?: unknown, neutral?: unknown } | null,
+    contrast?: ThemeContrastByNeutral
+) {
+    const light: Record<string, string> = {};
+    const dark: Record<string, string> = {};
+    const neutral = normalizeJurisdictionNeutral(theme?.neutral);
+    const surfaces = contrast?.[neutral ?? 'installation'];
+    for (const role of ['primary', 'secondary'] as const) {
+        const baseColor = normalizeThemeColor(theme?.[role]);
+        if (baseColor) addAccent(light, dark, role, baseColor, surfaces);
+    }
+    if (neutral) {
+        // Nuxt UI preserves Tailwind's achromatic palette under old-neutral, reserving neutral for its semantic alias.
+        const palette = neutral === 'neutral' ? 'old-neutral' : neutral;
+        for (const shade of RAMP_SHADES) {
+            light[`--ui-color-neutral-${shade}`] = `var(--color-${palette}-${shade})`;
+        }
+    }
+    return { light, dark };
 }
-`.trim();
+
+export function generateJurisdictionThemeCSS(
+    theme: Parameters<typeof jurisdictionThemeTokens>[0],
+    contrast?: ThemeContrastByNeutral
+): string {
+    const { light, dark } = jurisdictionThemeTokens(theme, contrast);
+    return themeCSS(light, dark);
 }

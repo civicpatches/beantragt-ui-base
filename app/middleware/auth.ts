@@ -4,6 +4,7 @@
  * Checks authentication status and redirects to login if needed.
  * Apply to routes via definePageMeta({ middleware: 'auth' }).
  */
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import {
     publicLoginPath,
     publicWorkspaceFromRoute
@@ -11,6 +12,7 @@ import {
 import { isSsoErrorCode } from '~/utils/sso-error';
 
 export default defineNuxtRouteMiddleware(async (to) => {
+    const singleJurisdiction = useSingleJurisdiction();
     const { authenticated, checkStatus } = useAuth();
 
     // On first load, check auth status with the server
@@ -25,7 +27,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
             ? to.fullPath
             : useRouter().resolve({ path: to.path, query, hash: to.hash }).fullPath;
         return navigateTo({
-            path: publicLoginPath(publicWorkspaceFromRoute(to)),
+            path: publicLoginPath(publicWorkspaceFromRoute(to, singleJurisdiction)),
             query: {
                 redirect,
                 ...(isSsoErrorCode(ssoError) ? { sso_error: ssoError } : {})

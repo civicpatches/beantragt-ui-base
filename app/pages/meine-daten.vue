@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import CitizenPage from '~/components/citizen/Page.vue';
 import AppCard from '~/components/app/Card.vue';
 import { formatDate } from '~/composables/useFormatters';
@@ -22,6 +23,7 @@ definePageMeta({
 const { t, locale } = useI18n();
 const toast = useToast();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 const { resolveApiErrorMessage } = useApiErrorMessage();
 const {
     isLoading,
@@ -41,7 +43,7 @@ const {
     withdrawError,
     withdrawConsent
 } = useApplicant();
-const publicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const publicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const homePath = computed(() => publicHomePath(publicWorkspace.value));
 const applicationsPath = computed(() => publicApplicationsPath(publicWorkspace.value));
 const privacyPath = computed(() => localizedPrivacyPath(locale.value, publicWorkspace.value));

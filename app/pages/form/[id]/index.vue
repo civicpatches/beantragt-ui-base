@@ -1,16 +1,20 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { PUBLIC_CONTENT_RETRY_STATUS_CODES } from '~/utils/public-content-fetch';
 import PendingSubmissionNotice from '~/components/citizen/PendingSubmissionNotice.vue';
 import CitizenPage from '~/components/citizen/Page.vue';
 import SubmissionReceipt from '~/components/citizen/SubmissionReceipt.vue';
 import type { FormSchema, PublicAttachmentAnalysisDisclosure, ProfileConsentOffers } from '~/types/form';
 import PublicContentPlacement from '~/components/content/PublicContentPlacement.vue';
+import SubmissionLogin from '~/components/submission/Login.vue';
+import FormDisclosure from '~/components/submission/FormDisclosure.vue';
 import ProfileConsent from '../../../forms/ProfileConsent.vue';
 import DeliveryRouteChoice from '~/components/DeliveryRouteChoice.vue';
 import {
     publicFormPath,
     publicFormStatusPath,
     publicHomePath,
+    publicLoginPath,
     publicWorkspaceFromRoute
 } from '~/utils/public-form-path';
 import {
@@ -18,7 +22,7 @@ import {
     PRIVACY_CONSENT_ANCHOR_ID,
     SUBMISSION_IDENTITY_ANCHOR_ID
 } from '~/composables/useFormSubmission';
-import { focusFormTarget } from '~/utils/form-focus';
+import FormErrorSummary from '~/components/form/ErrorSummary.vue';
 import { useLeaveConfirmation } from '~/composables/useLeaveConfirmation';
 import {
     getLocalizedFormSchemaDescription,
@@ -29,6 +33,15 @@ import {
 } from '~/utils/form-schema';
 import { localizedPrivacyPath } from '~/utils/locale-routing';
 import { publicSchemaDeliveryOffer } from '~/utils/delivery-offer';
+import { copyFormValueOrigins, markFormFieldEdited } from '~/utils/form-value-origin';
+import {
+    clearFormLoginDraft,
+    FORM_LOGIN_DRAFT_QUERY,
+    formLoginDraftFields,
+    saveFormLoginDraft,
+    scheduleFormLoginDraftExpiry,
+    takeFormLoginDraft
+} from '~/utils/form-login-draft';
 
 definePageMeta({
     layout: false
@@ -76,8 +89,10 @@ type PublicSectionPlacement = Exclude<PublicContentPlacement, 'form_downloads'>;
 
 const { t, locale } = useI18n();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
+const router = useRouter();
 const schemaId = route.params.id as string;
-const routePublicWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const routePublicWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const attachmentUploadActive = ref(false);
 const publicSections = ref<Record<PublicContentPlacement, PublicContentSectionItem[]>>(emptyContentMap<PublicContentSectionItem>());
 const publicDocuments = ref<Record<PublicContentPlacement, PublicDocumentItem[]>>(emptyContentMap<PublicDocumentItem>());
@@ -87,12 +102,8 @@ const failedSections = ref(new Set<PublicContentPlacement>());
 const failedDocuments = ref(new Set<PublicContentPlacement>());
 let publicContentRequestId = 0;
 
-function routeParam(value: string | string[] | undefined): string | undefined {
-    return Array.isArray(value) ? value[0] : value;
-}
-
-const routeJurisdictionSlug = routeParam(route.params.workspace as string | string[] | undefined);
-const routeOrganisationSlug = routeParam(route.params.organisation as string | string[] | undefined);
+const routeJurisdictionSlug = routePublicWorkspace.value.jurisdictionSlug ?? undefined;
+const routeOrganisationSlug = routePublicWorkspace.value.organisationSlug ?? undefined;
 const schemaQuery = computed(() => {
     const query: Record<string, string> = {};
     if (routeJurisdictionSlug) query.jurisdiction = routeJurisdictionSlug;
@@ -147,7 +158,9 @@ const schemaFailure = computed<'rateLimited' | 'failed' | null>(() => {
 const schemaPublicPath = computed(() => {
     const attrs = rawResponse.value?.data.attributes;
     if (!attrs) return '';
-    return attrs.field_public_path || publicFormPath({
+    return publicFormPath({
+        singleJurisdiction,
+        path: attrs.field_public_path,
         id: schemaId,
         jurisdictionSlug: attrs.field_jurisdiction_slug,
         organisationSlug: attrs.field_organisation_slug
@@ -157,6 +170,7 @@ const schemaPublicPath = computed(() => {
 const formWorkspace = computed(() => {
     const attrs = rawResponse.value?.data.attributes;
     return {
+        singleJurisdiction,
         jurisdictionSlug: attrs?.field_jurisdiction_slug || routePublicWorkspace.value.jurisdictionSlug,
         organisationSlug: attrs?.field_organisation_slug || routePublicWorkspace.value.organisationSlug
     };
@@ -168,13 +182,6 @@ const attachmentAnalysisDisclosures = computed<Record<string, PublicAttachmentAn
 );
 const homePath = computed(() => publicHomePath(formWorkspace.value));
 const privacyPath = computed(() => localizedPrivacyPath(locale.value, formWorkspace.value));
-
-onMounted(() => {
-    const canonicalPath = schemaPublicPath.value;
-    if (canonicalPath && canonicalPath !== route.path) {
-        navigateTo({ path: canonicalPath, query: route.query }, { replace: true });
-    }
-});
 
 const schema = computed<FormSchema | null>(() => {
     if (!rawResponse.value?.data) return null;
@@ -295,30 +302,20 @@ async function loadPublicContent() {
 watch([schema, formWorkspace, locale], loadPublicContent, { immediate: true });
 
 const introSections = computed(() => publicSections.value.form_intro);
-const introDocuments = computed(() => [
-    ...publicDocuments.value.form_intro,
-    ...publicDocuments.value.form_downloads
-]);
 const sidebarSections = computed(() => publicSections.value.form_sidebar);
-const sidebarDocuments = computed(() => publicDocuments.value.form_sidebar);
+const sidebarDocuments = computed(() => [...new Map([
+    ...publicDocuments.value.form_intro,
+    ...publicDocuments.value.form_downloads,
+    ...publicDocuments.value.form_sidebar
+].map(document => [document.id, document])).values()]);
 const successSections = computed(() => publicSections.value.submission_success);
 // A box says "konnte nicht geladen werden" only when every call that fills it failed.
 const introContentError = computed(() => failedSections.value.has('form_intro'));
-const sidebarContentError = computed(() => failedSections.value.has('form_sidebar') && failedDocuments.value.has('form_sidebar'));
+const sidebarSectionError = computed(() => !introContentError.value && failedSections.value.has('form_sidebar'));
+const sidebarDocumentsError = computed(() => !introContentError.value && !sidebarSectionError.value
+  && (['form_intro', 'form_downloads', 'form_sidebar'] as const).every(placement => failedDocuments.value.has(placement)));
 const successContentError = computed(() => failedSections.value.has('submission_success') && failedDocuments.value.has('submission_success'));
 const successDocuments = computed(() => publicDocuments.value.submission_success);
-const hasMobileSidebarContent = computed(() =>
-    sidebarSections.value.some(section => Boolean(section.attributes.body?.processed))
-    || sidebarDocuments.value.length > 0
-);
-const hasSidebarContent = computed(() =>
-    !publicContentLoading.value
-    && (
-        introDocuments.value.length > 0
-        || sidebarSections.value.length > 0
-        || sidebarDocuments.value.length > 0
-    )
-);
 const staffSessionActive = ref(false);
 
 // Form state, validation and native submit live in the shared composable so
@@ -328,6 +325,8 @@ const {
     isSubmitting,
     submitError,
     fieldErrors,
+    liveMessage,
+    onNumberEdit,
     identityData,
     identityErrors,
     identityRequirements,
@@ -352,17 +351,12 @@ const {
 
 // Error summary: names every missing entry, links to it and takes the
 // focus after a failed submit, so the citizen starts where they can act.
-const errorSummaryRef = ref<HTMLElement | null>(null);
+const errorSummaryRef = ref<InstanceType<typeof FormErrorSummary> | null>(null);
 async function submitForm(): Promise<void> {
     await onSubmit();
     if (validationSummary.value.length === 0) return;
     await nextTick();
     errorSummaryRef.value?.focus();
-}
-
-function jumpToError(event: Event, targetId: string): void {
-    event.preventDefault();
-    focusFormTarget(targetId);
 }
 
 // Length of the form before typing, counted from the schema.
@@ -380,9 +374,8 @@ const formLengthText = computed(() => {
     return length.hasConditionalFields ? `${summary} ${t('form.length.conditional')}` : summary;
 });
 
-// Leaving with typed entries asks first. The form keeps no draft, so
-// the e-mail login, a header link or BundID would drop every entry.
-type LeaveKind = 'login' | 'leave' | 'logout';
+// Confirm what the citizen would lose when leaving or signing in.
+type LeaveKind = 'attachments' | 'login' | 'leave' | 'logout';
 const leaveDialogOpen = ref(false);
 const leaveDialogKind = ref<LeaveKind>('leave');
 let resolveLeave: ((leave: boolean) => void) | null = null;
@@ -407,9 +400,118 @@ watch(leaveDialogOpen, (open) => {
     if (!open && resolveLeave) answerLeave(false);
 });
 
-function confirmExternalLogin(): boolean | Promise<boolean> {
-    return hasEnteredValues.value ? askToLeave('login') : true;
+const restoredAttachmentFields = ref<string[]>([]);
+const restoredMessage = ref(false);
+const restoredStatus = ref<HTMLElement | null>(null);
+const loginDraftError = ref('');
+const loginDraftAlert = ref<HTMLElement | null>(null);
+const draftScope = computed(() => ({ schemaId, ...formWorkspace.value }));
+const loginPath = computed(() => publicLoginPath(formWorkspace.value));
+let preparedReturn: string | null = null;
+let preparingLogin = false;
+
+async function prepareLoginReturn(): Promise<string | null> {
+    const formSchema = schema.value;
+    if (!formSchema || preparingLogin || isSubmitting.value) return null;
+    if (attachmentUploadActive.value) {
+        await showLoginDraftError('form.fileUploadInProgress');
+        return null;
+    }
+
+    preparingLogin = true;
+    loginDraftError.value = '';
+    try {
+        const fields = formLoginDraftFields(formSchema, formData.value);
+        const hasAttachments = fields.attachmentFieldIds.length > 0;
+        if (hasAttachments && !(await askToLeave('attachments'))) return null;
+
+        const { [FORM_LOGIN_DRAFT_QUERY]: _draft, sso_error: _ssoError, ...query } = route.query;
+        const path = schemaPublicPath.value || route.path;
+        const target = { path, query, hash: route.hash };
+        const identity = identityData.value;
+        if (hasAttachments || Object.keys(fields.values).length > 0 || identity.fullName || identity.email) {
+            const id = saveFormLoginDraft(draftScope.value, formSchema, {
+                values: formData.value,
+                identity,
+                deliveryRoute: deliveryRoute.value
+            }, router.resolve(target).fullPath);
+            if (!id) {
+                if (!(await askToLeave('login'))) return null;
+                clearFormLoginDraft();
+            } else {
+                // Also use the return address for the browser's Back action during sign-in.
+                target.query = { ...query, [FORM_LOGIN_DRAFT_QUERY]: id };
+                const failure = await router.replace({ query: target.query, hash: route.hash });
+                if (failure) {
+                    clearFormLoginDraft();
+                    return null;
+                }
+            }
+        }
+        preparedReturn = router.resolve(target).fullPath;
+        return preparedReturn;
+    } finally {
+        preparingLogin = false;
+    }
 }
+
+async function showLoginDraftError(key: string): Promise<void> {
+    loginDraftError.value = t(key);
+    await nextTick();
+    loginDraftAlert.value?.focus();
+}
+
+async function startEmailLogin(): Promise<void> {
+    const redirect = await prepareLoginReturn();
+    if (redirect) await navigateTo({ path: loginPath.value, query: { redirect } });
+}
+
+const loginCard = ref<InstanceType<typeof SubmissionLogin> | null>(null);
+
+function requestLogin(): void {
+    void loginCard.value?.openAndFocus();
+}
+
+const pageMounted = ref(false);
+onMounted(() => {
+    scheduleFormLoginDraftExpiry();
+    pageMounted.value = true;
+});
+let handledReturn = false;
+watch([pageMounted, schema], async ([mounted, formSchema]) => {
+    if (!mounted || !formSchema || handledReturn) return;
+    handledReturn = true;
+    const { [FORM_LOGIN_DRAFT_QUERY]: id, ...query } = route.query;
+    const canonicalPath = schemaPublicPath.value;
+    if (canonicalPath && canonicalPath !== route.path) {
+        await navigateTo({ path: canonicalPath, query: route.query, hash: route.hash }, { replace: true });
+        return;
+    }
+    const draft = typeof id === 'string' ? takeFormLoginDraft(id, draftScope.value, formSchema) : null;
+    if (draft) {
+        const values = copyFormValueOrigins(formData.value, { ...formData.value, ...draft.values });
+        for (const fieldId of Object.keys(draft.values)) markFormFieldEdited(values, fieldId);
+        formData.value = values;
+        identityData.value = {
+            fullName: draft.identity.fullName || identityData.value.fullName,
+            email: draft.identity.email || identityData.value.email
+        };
+        privacyConsent.value = false;
+        profileConsent.value = false;
+        if (draft.deliveryRoute) deliveryRoute.value = draft.deliveryRoute;
+        restoredAttachmentFields.value = draft.attachmentFieldIds;
+        restoredMessage.value = Object.keys(draft.values).length > 0 || Boolean(draft.identity.fullName || draft.identity.email);
+        if (restoredMessage.value) {
+            await nextTick();
+            restoredStatus.value?.focus();
+        }
+    }
+    if (id !== undefined) {
+        // The identity component has already picked up the one-time SSO error.
+        delete query.sso_error;
+        await navigateTo({ path: route.path, query, hash: route.hash }, { replace: true });
+    }
+}, { flush: 'post' });
 
 // "Abmelden" and the demo persona switch in the header ask here before the
 // session ends; the navigation that follows a yes passes the guard.
@@ -418,7 +520,8 @@ leaveConfirmation.register(intent => hasEnteredValues.value ? askToLeave(intent)
 
 onBeforeRouteLeave((to) => {
     if (!hasEnteredValues.value || leaveConfirmation.alreadyConfirmed()) return true;
-    return askToLeave(to.path.endsWith('/auth/login') ? 'login' : 'leave');
+    if (preparedReturn && to.path === loginPath.value && to.query?.redirect === preparedReturn) return true;
+    return askToLeave('leave');
 });
 
 // Status tracking URL for the confirmation page
@@ -436,6 +539,7 @@ const successHeading = ref<HTMLHeadingElement | null>(null);
 // Keep the existing acknowledgement for backends that predate the saved receipt.
 const submittedAt = ref<Date | null>(null);
 watch(applicationResult, (result) => {
+    if (result) clearFormLoginDraft();
     submittedAt.value = result && !result.receipt ? new Date() : null;
 });
 watch(successHeading, heading => heading?.focus(), { flush: 'post' });
@@ -484,6 +588,7 @@ useHead({
     :container="false"
     :back-to="false"
     :embed="isEmbed"
+    :start-form-login="schema && !applicationResult ? startEmailLogin : undefined"
     main-id="public-form-main"
     :main-label="localizedSchemaTitle"
     :busy="status === 'pending'"
@@ -742,20 +847,6 @@ useHead({
           >
             {{ localizedSchemaTitle }}
           </h1>
-          <p
-            v-if="localizedSchemaDescription"
-            class="mt-3 max-w-2xl text-sm leading-relaxed text-(--ui-text-muted)"
-            :lang="localizedSchemaDescriptionLang"
-          >
-            {{ localizedSchemaDescription }}
-          </p>
-          <p
-            v-if="formLengthText"
-            class="mt-2 max-w-2xl text-sm text-(--ui-text-muted)"
-            data-testid="form-length"
-          >
-            {{ formLengthText }}
-          </p>
         </header>
 
         <div
@@ -770,18 +861,89 @@ useHead({
           />
         </div>
 
-        <!-- Form Renderer; a field with an error is checked again when the person leaves it -->
         <div
-          class="mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8"
-          :class="hasSidebarContent ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start' : ''"
+          class="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-6 px-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
           @focusout="revalidateOnLeave"
         >
+          <aside
+            role="region"
+            tabindex="0"
+            :aria-label="t('form.sidebar.region')"
+            class="min-w-0 space-y-3 pb-3 lg:sticky lg:col-start-2 lg:row-start-1 lg:overflow-y-auto lg:pt-1 lg:pr-1"
+            :class="isEmbed ? 'lg:top-0 lg:max-h-dvh' : 'lg:top-(--ui-header-height) lg:max-h-[calc(100dvh-var(--ui-header-height))]'"
+          >
+            <SubmissionLogin
+              v-if="identityRequirements.authMode !== 'anonymous'"
+              ref="loginCard"
+              :requirements="identityRequirements"
+              :workspace="formWorkspace"
+              :prepare-login-return="prepareLoginReturn"
+              hide-staff-notice
+              sidebar
+              @staff-session-change="staffSessionActive = $event"
+            />
+
+            <FormDisclosure :label="t('form.publicSidebarDisclosureLabel')">
+              <div class="min-w-0 space-y-4 border-t border-default pt-4 text-sm break-words text-muted">
+                <section
+                  v-if="localizedSchemaDescription"
+                  class="space-y-1"
+                >
+                  <h2 class="font-semibold text-highlighted">
+                    {{ t('form.sidebar.description') }}
+                  </h2>
+                  <p
+                    class="leading-relaxed"
+                    :lang="localizedSchemaDescriptionLang"
+                  >
+                    {{ localizedSchemaDescription }}
+                  </p>
+                </section>
+                <section
+                  v-if="formLengthText"
+                  class="space-y-1"
+                >
+                  <h2 class="font-semibold text-highlighted">
+                    {{ t('form.sidebar.length') }}
+                  </h2>
+                  <p data-testid="form-length">
+                    {{ formLengthText }}
+                  </p>
+                </section>
+                <PublicContentPlacement
+                  :title="t('form.publicIntroContentTitle')"
+                  :description="t('form.publicIntroContentDescription')"
+                  :sections="introSections"
+                  :loading="publicContentLoading"
+                  :error="introContentError"
+                  plain
+                />
+                <PublicContentPlacement
+                  :title="t('form.publicSidebarContentTitle')"
+                  :sections="sidebarSections"
+                  :error="sidebarSectionError"
+                  plain
+                />
+                <PublicContentPlacement
+                  :title="t('form.sidebar.documents')"
+                  :documents="sidebarDocuments"
+                  :error="sidebarDocumentsError"
+                  plain
+                />
+              </div>
+            </FormDisclosure>
+          </aside>
+
           <FormRenderer
             v-model="formData"
+            class="min-w-0 lg:col-start-1 lg:row-start-1"
             :schema="schema"
             :schema-id="schemaId"
             :field-errors="fieldErrors"
+            :live-message="liveMessage"
             :file-uploads-enabled="!submitBlockedByAuth"
+            :request-file-upload-login="requestLogin"
+            :login-draft-attachment-fields="restoredAttachmentFields"
             :jurisdiction-slug="formWorkspace.jurisdictionSlug"
             :attachment-analysis-disclosures="attachmentAnalysisDisclosures"
             :native-validation="false"
@@ -792,99 +954,49 @@ useHead({
             full-width
             flat-sections
             show-required-legend
+            @number-edit="onNumberEdit"
             @attachment-upload-active="attachmentUploadActive = $event"
             @submit="submitForm"
           >
             <template #before-fields>
-              <PublicContentPlacement
-                class="mb-6"
-                :title="t('form.publicIntroContentTitle')"
-                :description="t('form.publicIntroContentDescription')"
-                icon="i-lucide-info"
-                icon-class="text-(--ui-text-muted)"
-                :sections="introSections"
-                :loading="publicContentLoading"
-                :error="introContentError"
-              />
-
-              <PublicContentPlacement
-                v-if="introDocuments.length"
-                class="mb-6 lg:hidden"
-                :documents="introDocuments"
-                inline-documents
-              />
-
-              <UAccordion
-                v-if="hasMobileSidebarContent"
-                class="mb-6 lg:hidden"
-                :items="[{ label: t('form.publicSidebarDisclosureLabel') }]"
+              <div
+                ref="restoredStatus"
+                role="status"
+                :tabindex="restoredMessage ? -1 : undefined"
+                :class="restoredMessage ? 'mb-6 rounded-md border border-default bg-elevated p-3 text-sm text-default' : 'sr-only'"
               >
-                <template #body>
-                  <PublicContentPlacement
-                    :title="t('form.publicSidebarContentTitle')"
-                    :sections="sidebarSections"
-                    :documents="sidebarDocuments"
-                    compact
-                  />
-                </template>
-              </UAccordion>
-
+                {{ restoredMessage ? t('form.loginDraft.restored') : '' }}
+              </div>
+              <div
+                v-if="loginDraftError"
+                ref="loginDraftAlert"
+                tabindex="-1"
+                class="mb-6"
+              >
+                <UAlert
+                  role="alert"
+                  color="error"
+                  :title="loginDraftError"
+                />
+              </div>
               <SubmissionIdentity
                 v-if="identityRequirements.show"
                 :id="SUBMISSION_IDENTITY_ANCHOR_ID"
                 v-model:identity="identityData"
                 :requirements="identityRequirements"
                 :errors="identityErrors"
-                :workspace="formWorkspace"
-                :before-external-login="confirmExternalLogin"
-                hide-staff-notice
+                fields-only
                 class="mb-6"
-                @staff-session-change="staffSessionActive = $event"
               />
             </template>
 
             <template #actions>
               <div class="mt-8 border-t border-(--ui-border) pt-6">
-                <!-- Error summary: every missing entry, linked to its field -->
-                <div
+                <FormErrorSummary
                   v-if="validationSummary.length"
                   ref="errorSummaryRef"
-                  role="group"
-                  tabindex="-1"
-                  class="mb-4 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-error"
-                  aria-labelledby="form-error-summary-title"
-                  data-testid="form-error-summary"
-                >
-                  <UAlert
-                    color="error"
-                    icon="i-lucide-circle-x"
-                  >
-                    <template #title>
-                      <h2
-                        id="form-error-summary-title"
-                        class="text-sm font-semibold"
-                      >
-                        {{ t('form.errorSummary.title', { count: validationSummary.length }, validationSummary.length) }}
-                      </h2>
-                    </template>
-                    <template #description>
-                      <ul class="mt-2 list-disc space-y-1 ps-5">
-                        <li
-                          v-for="item in validationSummary"
-                          :key="item.key"
-                        >
-                          <ULink
-                            :to="`#${item.targetId}`"
-                            class="text-error underline underline-offset-2"
-                            @click="jumpToError($event, item.targetId)"
-                          >
-                            {{ item.message }}
-                          </ULink>
-                        </li>
-                      </ul>
-                    </template>
-                  </UAlert>
-                </div>
+                  :items="validationSummary"
+                />
 
                 <!-- Other submit errors -->
                 <UAlert
@@ -911,10 +1023,11 @@ useHead({
                   />
                   <UButton
                     v-if="identityRequirements.show"
-                    to="#submission-identity"
+                    type="button"
                     color="neutral"
                     variant="soft"
                     icon="i-lucide-shield-check"
+                    @click="requestLogin"
                   >
                     {{ t('form.identityGoToLogin') }}
                   </UButton>
@@ -982,32 +1095,6 @@ useHead({
               </div>
             </template>
           </FormRenderer>
-
-          <aside
-            v-if="hasSidebarContent"
-            class="hidden space-y-4 pb-6 lg:sticky lg:top-20 lg:block lg:pt-6"
-          >
-            <PublicContentPlacement
-              v-if="introDocuments.length"
-              :title="introSections.length ? t('form.publicDocumentsTitle') : t('form.publicIntroContentTitle')"
-              :description="introSections.length ? undefined : t('form.publicIntroContentDescription')"
-              icon="i-lucide-info"
-              icon-class="text-(--ui-text-muted)"
-              :documents="introDocuments"
-              compact
-            />
-            <PublicContentPlacement
-              v-if="sidebarSections.length || sidebarDocuments.length"
-              :title="t('form.publicSidebarContentTitle')"
-              :description="t('form.publicSidebarContentDescription')"
-              icon="i-lucide-panel-right"
-              :sections="sidebarSections"
-              :documents="sidebarDocuments"
-              :loading="publicContentLoading"
-              :error="sidebarContentError"
-              compact
-            />
-          </aside>
         </div>
       </div>
     </div>

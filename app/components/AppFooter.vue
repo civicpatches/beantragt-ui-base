@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import {
     publicStatusLookupPath,
     publicWorkspaceFromRoute,
@@ -29,7 +30,8 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n();
 const route = useRoute();
-const footerWorkspace = computed(() => props.workspace ?? publicWorkspaceFromRoute(route));
+const singleJurisdiction = useSingleJurisdiction();
+const footerWorkspace = computed(() => props.workspace ? { ...props.workspace, singleJurisdiction } : publicWorkspaceFromRoute(route, singleJurisdiction));
 const tenantConfig = useLoadedPublicJurisdictionConfig(() => footerWorkspace.value.jurisdictionSlug);
 const { links } = usePublicFooterLinks(footerWorkspace);
 const statusLookupPath = computed(() => publicStatusLookupPath(footerWorkspace.value));

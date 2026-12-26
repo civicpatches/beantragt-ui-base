@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3';
 import { drupalServiceFetch, drupalSessionFetch, getAuthenticatedUser } from '~~/server/utils/auth';
 import { createSafeError } from '~~/server/utils/error-handling';
+import { withSingleJurisdictionQuery } from '~~/server/utils/single-jurisdiction-query';
 
 export type AdminWorkspaceType = 'jurisdiction' | 'organisation';
 
@@ -23,6 +24,7 @@ export interface AdminWorkspace {
     parentId: string | null
     parentLabel: string | null
     canCreateFormSchema?: boolean
+    agentAvailable?: boolean
 }
 
 export type AdminJurisdiction = AdminWorkspace;
@@ -280,8 +282,20 @@ export async function fetchAllAdminOrganisations(): Promise<AdminWorkspace[]> {
     return normalizeAdminOrganisationList(response);
 }
 
+export async function fetchVisibleAdminWorkspaceResponse(event: H3Event): Promise<AdminWorkspacesResponse> {
+    const response = await drupalSessionFetch<AdminWorkspacesResponse>(event, withSingleJurisdictionQuery(event, '/api/admin/workspaces'));
+    const singleJurisdiction = useRuntimeConfig(event).public?.singleJurisdiction;
+    if (!singleJurisdiction) return response;
+
+    const belongsToInstance = (workspace: AdminWorkspace) => workspace.jurisdictionSlug === singleJurisdiction;
+    const jurisdictions = (response.jurisdictions || []).filter(belongsToInstance);
+    const organisations = (response.organisations || []).filter(belongsToInstance);
+    const workspaces = response.workspaces?.filter(belongsToInstance) ?? [...jurisdictions, ...organisations];
+    return { jurisdictions, organisations, workspaces, count: workspaces.length };
+}
+
 export async function fetchVisibleAdminWorkspaces(event: H3Event): Promise<AdminWorkspace[]> {
-    const response = await drupalSessionFetch<AdminWorkspacesResponse>(event, '/api/admin/workspaces');
+    const response = await fetchVisibleAdminWorkspaceResponse(event);
     return response.workspaces || [
         ...(response.jurisdictions || []),
         ...(response.organisations || [])

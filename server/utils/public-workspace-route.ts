@@ -1,3 +1,4 @@
+import { RESERVED_TOP_LEVEL_SEGMENTS } from '../../scripts/ui-mode/workspace-route-segments.mjs';
 import {
     normalizePublicWorkspaceSlug,
     resolvePublicWorkspaceBySlugs
@@ -12,38 +13,6 @@ const PUBLIC_ASSET_PREFIXES = [
 
 const PUBLIC_FILE_RE = /\.(?:css|js|mjs|map|json|png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf)$/i;
 const PUBLIC_ICON_RE = /^\/(?:favicon(?:-[a-z0-9-]+)?|apple-touch-icon(?:-[a-z0-9-]+)?)\.[a-z0-9]+$/i;
-
-const RESERVED_TOP_LEVEL_SEGMENTS = new Set([
-    '_nuxt',
-    '_nuxt_icon',
-    '__nuxt',
-    '@vite',
-    '__vite_ping',
-    'admin',
-    'api',
-    'auth',
-    'accessibility',
-    'barrierefreiheit',
-    'confirm',
-    'datenschutz',
-    'demo',
-    'demo-access',
-    'easy-language',
-    'form',
-    'gebaerdensprache',
-    'impressum',
-    'legal-notice',
-    'leichte-sprache',
-    'maintenance',
-    'meine-antraege',
-    'meine-daten',
-    'pages',
-    'privacy',
-    'sign-language',
-    'start',
-    'status',
-    'workspace'
-]);
 
 const JURISDICTION_ROUTE_SEGMENTS = new Set([
     'admin',

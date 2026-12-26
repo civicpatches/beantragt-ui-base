@@ -103,6 +103,7 @@ export const CASEWORK_ROUTE_FILES = [
     'server/api/workspace-invites/verify/[token].get.ts',
     'server/api/admin/jurisdictions/[jurisdiction]/settings/branding.get.ts',
     'server/api/admin/jurisdictions/[jurisdiction]/settings/branding.patch.ts',
+    'server/api/admin/jurisdictions/[jurisdiction]/settings/branding/fonts.post.ts',
     'server/api/admin/jurisdictions/[jurisdiction]/settings/general.get.ts',
     'server/api/admin/jurisdictions/[jurisdiction]/settings/general.patch.ts',
     'server/api/admin/jurisdictions/[jurisdiction]/settings/embed.get.ts',

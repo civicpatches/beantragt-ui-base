@@ -17,9 +17,11 @@ import {
     getLocalizedFormSectionTitleLang,
     type LocalizedFormChoiceItem
 } from '~/utils/form-schema';
+import { useNumberInput } from '~/composables/useNumberInput';
 import { formatStructuredAddress, normalizeFormAddressValue } from '~/utils/form-address';
 import { formatFileSize as formatFileSizeIn } from '~/utils/file-size';
-import { copyFormValueOrigins, markFormFieldEdited, registerFormDefault } from '~/utils/form-value-origin';
+import { initializeFormData } from '~/utils/form-initial-values';
+import { copyFormValueOrigins, markFormFieldEdited } from '~/utils/form-value-origin';
 import { conditionAnswerLabel } from '~/utils/form-condition-label';
 import { dependencyAsPageValue } from '~/utils/form-condition-value';
 import { isCurrencyField, withCanonicalCurrencyAmounts } from '~/utils/form-currency';
@@ -37,7 +39,12 @@ type DraftFieldDrop
 
 const props = withDefaults(defineProps<{
     schema: FormSchema
+    /** A partial form still evaluates conditions and previews against the complete schema. */
+    fieldIds?: string[]
+    /** Later steps need only their own section descriptions. */
+    omitInformationBlocks?: boolean
     fieldErrors?: Record<string, string>
+    liveMessage?: string
     localizedCurrencyInput?: boolean
     /** Hide the built-in submit button. Use when the parent provides its own. */
     hideSubmit?: boolean
@@ -69,6 +76,8 @@ const props = withDefaults(defineProps<{
     readOnly?: boolean
     /** Remove standalone page framing when the form is embedded in an admin surface. */
     embedded?: boolean
+    /** Tighter spacing between sections inside a constrained card or panel. */
+    compactSections?: boolean
     /** Enable admin draft selection affordances without changing public forms. */
     draftMode?: boolean
     /** Disable draft field selection while the parent applies an asynchronous editor action. */
@@ -96,6 +105,8 @@ const props = withDefaults(defineProps<{
     canDrop?: ((move: DraftFieldDrop) => boolean) | null
     /** Allow public attachment uploads for file fields. */
     fileUploadsEnabled?: boolean
+    requestFileUploadLogin?: () => void
+    loginDraftAttachmentFields?: string[]
     /** Public form schema UUID used for attachment uploads. */
     schemaId?: string | null
     /** Local-only free-text address hints keyed by field id. */
@@ -148,6 +159,7 @@ const emit = defineEmits<{
         editLabel?: boolean
     }]
     'submit': []
+    'numberEdit': [id: string, rejected: boolean]
     'attachment-upload-active': [active: boolean]
     /** Drop of a field: sectionId is the target section, beforeFieldId null appends. */
     'moveField': [{ fieldId: string, sectionId: string, beforeFieldId: string | null }]
@@ -166,6 +178,15 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const formData = defineModel<Record<string, unknown>>('modelValue', { required: true });
 type AttachmentAnalysisLanguage = 'de' | 'en';
+
+const renderedSections = computed(() => {
+    if (!props.fieldIds) return props.schema.sections;
+    const ids = new Set(props.fieldIds);
+    return props.schema.sections.flatMap((section) => {
+        const fields = section.fields.filter(field => ids.has(field.id));
+        return fields.length || (!props.omitInformationBlocks && !section.fields.length) ? [{ ...section, fields }] : [];
+    });
+});
 
 const schemaRef = computed(() => props.schema);
 const canonicalData = computed(() => props.localizedCurrencyInput
@@ -359,9 +380,10 @@ function staffFileEntries(field: FormField): Array<{ key: string, filename: stri
 }
 
 function getFieldHelp(field: FormField): string | undefined {
+    if (props.fieldErrors[field.id]) return undefined;
     if (field.format === 'iban') return t('form.fieldHelp.iban');
     if (props.localizedCurrencyInput && isCurrencyField(field)) {
-        return props.fieldErrors[field.id] ? undefined : t('form.fieldHelp.localizedCurrency');
+        return t('form.fieldHelp.localizedCurrency');
     }
     if (field.format === 'currency') return t('form.fieldHelp.currency');
     if (
@@ -584,7 +606,7 @@ function uploadSchemaId(): string | null {
 }
 
 function fieldInputId(field: FormField): string {
-    return `attachment-${field.id}`;
+    return `attachment-${props.embedded ? props.fieldAnchorPrefix ?? '' : ''}${field.id}`;
 }
 
 function fieldHelpId(field: FormField): string {
@@ -853,7 +875,7 @@ async function pollAttachmentAnalysis(attachmentId: string): Promise<void> {
 }
 
 function resumeAttachmentAnalysisPolls(): void {
-    for (const section of props.schema.sections) {
+    for (const section of renderedSections.value) {
         for (const field of section.fields) {
             if (field.type !== 'file') continue;
             for (const attachment of attachmentField(field.id).value) {
@@ -866,7 +888,9 @@ function resumeAttachmentAnalysisPolls(): void {
 }
 
 onMounted(() => {
-    if (canManageAttachments()) resumeAttachmentAnalysisPolls();
+    watch([renderedSections, canManageAttachments], () => {
+        if (canManageAttachments()) resumeAttachmentAnalysisPolls();
+    }, { immediate: true });
 });
 
 onBeforeUnmount(() => {
@@ -1179,6 +1203,13 @@ function choiceItemLang(item: unknown): string | undefined {
     return undefined;
 }
 
+const numberInputAttrs = useNumberInput(id => emit('numberEdit', id, true));
+
+function updateSingleLine(field: FormField, value: string) {
+    stringField(field.id).value = value;
+    if (field.type === 'number' && !previewReadOnly.value && !isStaff.value) emit('numberEdit', field.id, false);
+}
+
 function getSingleLineInputType(field: FormField): 'text' | 'email' | 'tel' {
     if (field.type === 'email' || field.type === 'tel') return field.type;
     return 'text';
@@ -1214,13 +1245,15 @@ function markActiveAttachmentUploads(): void {
     }
 }
 
-function getFieldAttrs(field: FormField): Record<string, string | number | undefined> {
+function getFieldAttrs(field: FormField) {
     return {
+        ...(!previewReadOnly.value && !isStaff.value ? numberInputAttrs(field, formData.value[field.id]) : {}),
         autocomplete: getFieldAutocomplete(field),
         inputmode: getFieldInputMode(field),
         pattern: field.validation?.pattern,
         minlength: field.validation?.minLength,
-        maxlength: field.validation?.maxLength,
+        // Native maxlength would silently truncate a pasted quantity before input.
+        maxlength: field.type === 'number' && !isStaff.value ? undefined : field.validation?.maxLength,
         min: field.validation?.min,
         max: field.validation?.max,
         step: field.validation?.step
@@ -1967,31 +2000,6 @@ function sectionHeadDrag(section: FormSchema['sections'][number]) {
     };
 }
 
-function initializeFormData(schema: FormSchema, current: Record<string, unknown> = {}): Record<string, unknown> {
-    const data = copyFormValueOrigins(current, { ...current });
-    for (const section of schema.sections) {
-        for (const field of section.fields) {
-            if (Object.prototype.hasOwnProperty.call(data, field.id)) {
-                continue;
-            } else if (field.defaultValue !== undefined) {
-                data[field.id] = field.defaultValue;
-                registerFormDefault(data, field.id, field.defaultValue);
-            } else if (field.type === 'file') {
-                data[field.id] = [];
-            } else if (field.type === 'address') {
-                data[field.id] = null;
-            } else if (field.type === 'checkbox' && field.options?.length) {
-                data[field.id] = [];
-            } else if (field.type === 'checkbox') {
-                data[field.id] = false;
-            } else {
-                data[field.id] = '';
-            }
-        }
-    }
-    return data;
-}
-
 // Preserve object identity on reordering or renaming to avoid rendering both the editor and form again.
 // The initial copy isolates the field setters until the parent receives its v-model value.
 let formDataInitialized = false;
@@ -2012,6 +2020,11 @@ watch(() => props.schema, (newSchema) => {
     @submit="onFormSubmit"
     v-on="formDragListeners()"
   >
+    <span
+      v-if="liveMessage !== undefined"
+      role="status"
+      class="sr-only"
+    >{{ liveMessage }}</span>
     <header
       v-if="!embedded && !hideTitle"
       class="mb-6"
@@ -2028,17 +2041,18 @@ watch(() => props.schema, (newSchema) => {
 
     <p
       v-if="showRequiredLegend && schema.sections.length"
-      class="mb-6 text-sm text-muted"
+      :class="compactSections ? 'mb-3' : 'mb-6'"
+      class="text-sm text-muted"
     >
       <span aria-hidden="true">*</span>
       {{ t('form.requiredFieldLegend') }}
     </p>
 
-    <div :class="flatSections ? (isStaff ? 'space-y-8' : 'space-y-10') : 'space-y-6'">
+    <div :class="compactSections ? 'space-y-4' : flatSections ? (isStaff ? 'space-y-8' : 'space-y-10') : 'space-y-6'">
       <!-- A section with no visible field and no description is not shown;
            an information block stays (isSectionShown). -->
       <fieldset
-        v-for="(section, sectionIndex) in schema.sections"
+        v-for="(section, sectionIndex) in renderedSections"
         v-show="isSectionShown(section)"
         :key="section.id"
         v-draft-mark="structureActive ? `section:${section.id}` : null"
@@ -2102,7 +2116,8 @@ watch(() => props.schema, (newSchema) => {
 
         <p
           v-if="getSectionDescription(section)"
-          class="mb-5 mt-1 max-w-2xl text-sm leading-6 text-muted"
+          :class="compactSections ? 'mb-2' : 'mb-5'"
+          class="mt-1 max-w-2xl text-sm leading-6 text-muted"
           :lang="getSectionDescriptionLang(section)"
         >
           {{ getSectionDescription(section) }}
@@ -2338,7 +2353,7 @@ watch(() => props.schema, (newSchema) => {
                   :aria-required="getAriaRequired(field)"
                   :tabindex="draftMode ? -1 : undefined"
                   v-bind="getFieldAttrs(field)"
-                  @update:model-value="stringField(field.id).value = $event as string"
+                  @update:model-value="updateSingleLine(field, $event as string)"
                 />
               </UFormField>
 
@@ -2632,8 +2647,15 @@ watch(() => props.schema, (newSchema) => {
                      instead of naming an id no element carries; with the input, the target beside it. -->
                 <FormFieldLabelTarget v-if="!canManageAttachments()" />
                 <div class="space-y-3 rounded-md border border-dashed border-default bg-elevated/40 p-3">
+                  <p
+                    v-if="loginDraftAttachmentFields?.includes(field.id) && !attachmentField(field.id).value.length"
+                    class="text-sm font-medium text-warning"
+                    data-testid="login-draft-attachment"
+                  >
+                    {{ t('form.loginDraft.reattach') }}
+                  </p>
                   <div
-                    v-if="attachmentAnalysisDisclosureLines(field).length"
+                    v-if="(!requestFileUploadLogin || canManageAttachments()) && attachmentAnalysisDisclosureLines(field).length"
                     :id="fieldAttachmentAnalysisDisclosureId(field)"
                     class="space-y-1 text-sm text-muted"
                     data-testid="attachment-analysis-disclosure"
@@ -2939,6 +2961,20 @@ watch(() => props.schema, (newSchema) => {
                     </div>
                   </div>
 
+                  <div
+                    v-else-if="!previewReadOnly && !fileUploadsEnabled && requestFileUploadLogin"
+                    class="space-y-2 text-sm text-muted"
+                  >
+                    <p>{{ t('form.loginDraft.uploadRequiresLogin') }}</p>
+                    <UButton
+                      type="button"
+                      color="neutral"
+                      variant="soft"
+                      @click="requestFileUploadLogin"
+                    >
+                      {{ t('form.identityGoToLogin') }}
+                    </UButton>
+                  </div>
                   <div
                     v-else-if="previewReadOnly || !fileUploadsEnabled"
                     class="flex items-center gap-2 text-sm text-muted"

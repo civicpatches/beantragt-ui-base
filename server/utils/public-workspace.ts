@@ -275,6 +275,8 @@ export async function resolvePublicWorkspaceBySlugs(
     jurisdictionSlug: string | null,
     organisationSlug: string | null
 ): Promise<PublicWorkspace | null> {
+    const singleJurisdiction = useRuntimeConfig().public?.singleJurisdiction;
+    if (singleJurisdiction && jurisdictionSlug !== singleJurisdiction) return null;
     if (organisationSlug && !jurisdictionSlug) {
         return null;
     }

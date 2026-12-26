@@ -1,3 +1,5 @@
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
+import { publicWorkspacePath } from '~/utils/public-form-path';
 import { computed, onMounted, ref, watch } from 'vue';
 import { CONTENT_REFUSAL_CODES, useSettingsLoadState } from '~~/casework-layer/app/composables/useSettingsLoadState';
 
@@ -94,6 +96,7 @@ export type ContentKind = 'page' | 'boilerplate' | 'section' | 'document';
 export type ScopeMode = 'jurisdiction' | 'organisation';
 
 export function useAdminContentSettings() {
+    const singleJurisdiction = useSingleJurisdiction();
     const { t } = useI18n();
     const toast = useToast();
     const { resolveApiErrorMessage } = useApiErrorMessage();
@@ -431,7 +434,7 @@ export function useAdminContentSettings() {
         const workspace = currentWorkspace.value;
         const path = item.page?.path;
         if (!workspace || !path) return '/';
-        return `${workspace.path}${path}`;
+        return `${singleJurisdiction ? publicWorkspacePath({ ...workspace, singleJurisdiction }) : workspace.path}${path}`;
     }
 
     function changedLabel(item: EditorItem): string {

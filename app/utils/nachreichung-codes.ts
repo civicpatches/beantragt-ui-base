@@ -56,7 +56,7 @@ export const NACHREICHUNG_DEADLINE_REASONS = ['applicant_request', 'third_party_
 export const NACHREICHUNG_ENTRY_DECISIONS = ['take_over', 'request_again', 'file_only'] as const;
 /** How a receipt left the application: "Vom Antrag entfernen" or "Neu zuordnen". */
 export const NACHREICHUNG_REVERT_MODES = ['remove', 'reassign'] as const;
-export const NACHREICHUNG_RECEIVED_ON_SOURCES = ['batch', 'folder', 'manual'] as const;
+export const NACHREICHUNG_RECEIVED_ON_SOURCES = ['batch', 'folder', 'manual', 'mail'] as const;
 export const NACHREICHUNG_PROOF_STATUSES = ['present', 'insufficient', 'missing'] as const;
 export const NACHREICHUNG_PROOF_REASONS = ['person_unmatched', 'requirement_not_met', 'illegible'] as const;
 export const NACHREICHUNG_COVER_ORIGINS = ['letter', 'staff', 'portal'] as const;

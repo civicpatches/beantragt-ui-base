@@ -1,7 +1,8 @@
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import {
     publicLoginPath,
     publicWorkspaceFromRoute,
-    type PublicFormPathInput
+    publicWorkspacePath
 } from '~/utils/public-form-path';
 import { useGlobalMaintenance } from '~/composables/useGlobalMaintenance';
 import { registerUnauthorizedApiErrorHandler } from '~/composables/api/useErrorHandler';
@@ -43,45 +44,25 @@ function cleanRoutePath(route: StaffSessionRoute): string {
     return (route.path || route.fullPath || '/').split('?')[0] || '/';
 }
 
-function routeParam(value: unknown): string | null {
-    const candidate = Array.isArray(value) ? value[0] : value;
-    return typeof candidate === 'string' ? candidate : null;
+export function isStaffSessionRoute(route: StaffSessionRoute, singleJurisdiction = ''): boolean {
+    const path = cleanRoutePath(route);
+    const workspace = publicWorkspaceFromRoute({ ...route, path }, singleJurisdiction, true);
+    const prefix = publicWorkspacePath(workspace);
+    if (prefix && !path.toLowerCase().startsWith(`${prefix}/`)) return false;
+    return /^\/(?:admin|dashboard)(?:\/|$)/iu.test(path.slice(prefix.length));
 }
 
-export function isStaffSessionRoute(route: StaffSessionRoute): boolean {
-    const segments = cleanRoutePath(route).split('/').filter(Boolean);
-    const workspace = routeParam(route.params?.workspace);
-    const organisation = routeParam(route.params?.organisation);
-    const staffIndex = organisation ? 2 : workspace ? 1 : 0;
-    if (workspace && segments[0] !== workspace) return false;
-    if (organisation && segments[1] !== organisation) return false;
-    return segments[staffIndex] === 'admin' || segments[staffIndex] === 'dashboard';
-}
-
-function inferredWorkspace(route: StaffSessionRoute): PublicFormPathInput {
-    const fromParams = publicWorkspaceFromRoute(route);
-    if (fromParams.jurisdictionSlug) return fromParams;
-
-    const segments = cleanRoutePath(route).split('/').filter(Boolean);
-    const staffIndex = segments.findIndex(segment => segment === 'admin' || segment === 'dashboard');
-    if (staffIndex <= 0) return fromParams;
+export function staffSessionLoginTarget(route: StaffSessionRoute, singleJurisdiction = ''): StaffSessionLoginTarget {
     return {
-        jurisdictionSlug: segments[0] ?? null,
-        organisationSlug: staffIndex === 2 ? segments[1] ?? null : null
-    };
-}
-
-export function staffSessionLoginTarget(route: StaffSessionRoute): StaffSessionLoginTarget {
-    return {
-        path: publicLoginPath(inferredWorkspace(route)),
+        path: publicLoginPath(publicWorkspaceFromRoute({ ...route, path: cleanRoutePath(route) }, singleJurisdiction, true)),
         query: {
             redirect: route.fullPath || route.path || '/'
         }
     };
 }
 
-export function expiredStaffSessionLoginTarget(route: StaffSessionRoute): StaffSessionLoginTarget {
-    const target = staffSessionLoginTarget(route);
+export function expiredStaffSessionLoginTarget(route: StaffSessionRoute, singleJurisdiction = ''): StaffSessionLoginTarget {
+    const target = staffSessionLoginTarget(route, singleJurisdiction);
     return {
         ...target,
         query: {
@@ -93,10 +74,11 @@ export function expiredStaffSessionLoginTarget(route: StaffSessionRoute): StaffS
 
 export function staffSessionRedirectTarget(
     error: unknown,
-    route: StaffSessionRoute
+    route: StaffSessionRoute,
+    singleJurisdiction = ''
 ): StaffSessionLoginTarget | null {
-    if (statusFromError(error) !== 401 || !isStaffSessionRoute(route)) return null;
-    return expiredStaffSessionLoginTarget(route);
+    if (statusFromError(error) !== 401 || !isStaffSessionRoute(route, singleJurisdiction)) return null;
+    return expiredStaffSessionLoginTarget(route, singleJurisdiction);
 }
 
 export async function redirectStaffSessionOnUnauthorized(
@@ -104,7 +86,7 @@ export async function redirectStaffSessionOnUnauthorized(
     route?: StaffSessionRoute
 ): Promise<boolean> {
     if (statusFromError(error) !== 401) return false;
-    const target = staffSessionRedirectTarget(error, route ?? useRoute());
+    const target = staffSessionRedirectTarget(error, route ?? useRoute(), useSingleJurisdiction());
     if (!target) return false;
     useAuth().expireSession();
     if (!redirectPromise) {

@@ -1,3 +1,4 @@
+import { publicFormPath } from '../../../app/utils/public-form-path';
 /**
  * GET /api/schema/:id
  *
@@ -149,12 +150,6 @@ function resolvePublicSchemaScope(item: PublicSchemaResource, includedById: Map<
       || (legacyGroup?.type === 'group--jur' ? legacyGroup.id : undefined);
     const jurisdictionSlug = jurisdictionId ? groupSlug(includedById.get(jurisdictionId)) : null;
     return { jurisdictionSlug, organisationSlug: null };
-}
-
-function publicFormPath(id: string, scope: PublicSchemaScope): string {
-    if (!scope.jurisdictionSlug) return `/form/${id}`;
-    if (scope.organisationSlug) return `/${scope.jurisdictionSlug}/${scope.organisationSlug}/form/${id}`;
-    return `/${scope.jurisdictionSlug}/form/${id}`;
 }
 
 function assertRequestedWorkspaceMatchesSchema(
@@ -533,6 +528,7 @@ export default defineEventHandler(async (event) => {
 
     const config = useRuntimeConfig();
     const apiBase = config.apiBase;
+    const singleJurisdiction = config.public?.singleJurisdiction;
     if (!apiBase) {
         throw createSafeError({
             statusCode: 500,
@@ -560,7 +556,8 @@ export default defineEventHandler(async (event) => {
 
     try {
         if (
-            (hasJurisdictionInput && !jurisdictionSlug)
+            (singleJurisdiction && jurisdictionSlug !== singleJurisdiction)
+            || (hasJurisdictionInput && !jurisdictionSlug)
             || (hasOrganisationInput && !organisationSlug)
             || (hasOrganisationInput && !jurisdictionSlug)
         ) {
@@ -656,7 +653,7 @@ export default defineEventHandler(async (event) => {
                     field_publication_scope: 'internet',
                     field_jurisdiction_slug: scope.jurisdictionSlug,
                     field_organisation_slug: scope.organisationSlug,
-                    field_public_path: publicFormPath(response.data.id || id, scope),
+                    field_public_path: publicFormPath({ ...scope, id: response.data.id || id, singleJurisdiction }),
                     field_attachment_analysis_disclosures: projectionContext.disclosures,
                     profileConsentOffers: parseProfileConsentOffers(attrs.field_profile_consent_offer),
                     deliveryOffer: publicDeliveryOffer(attrs),

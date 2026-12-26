@@ -4,6 +4,7 @@
  * Updates allowlisted basic fields on the authenticated citizen's own
  * applicant profile. Identity is derived exclusively from the Drupal session.
  */
+import { withSingleJurisdictionQuery } from '../../utils/single-jurisdiction-query';
 import { createSafeError } from '../../utils/error-handling';
 import { requireSameOriginRequest, setPrivateNoStore } from '../../utils/request-security';
 
@@ -84,7 +85,7 @@ export default defineEventHandler(async (event) => {
         });
         headers['X-CSRF-Token'] = await fetchCsrfToken(cookieHeader, event);
 
-        const response = await drupalSessionRequest(event, '/api/citizen/applicant-profile', {
+        const response = await drupalSessionRequest(event, withSingleJurisdictionQuery(event, '/api/citizen/applicant-profile'), {
             method: 'PATCH',
             headers,
             body: JSON.stringify(id === undefined ? { data } : { id, data })

@@ -573,6 +573,7 @@ const editableData = computed({
           <div
             v-else
             class="grid min-w-0 gap-1 border-t border-default py-2.5 first:border-t-0 first:pt-0 sm:grid-cols-3 sm:gap-4"
+            :data-field-id="item.row.key"
             data-testid="application-data-row"
           >
             <span

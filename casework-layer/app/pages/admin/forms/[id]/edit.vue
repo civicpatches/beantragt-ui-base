@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { provide, useTemplateRef, type Directive } from 'vue';
 import { verticalScrollContainer } from '~/utils/drag-edge-scroll';
 import { EDIT_ICON } from '~/utils/action-icons';
@@ -54,6 +55,7 @@ definePageMeta({
 
 const { t, locale } = useI18n();
 const { resolveApiErrorMessage } = useApiErrorMessage();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
@@ -473,6 +475,7 @@ onUnmounted(() => {
 });
 
 const publicFormPreviewPath = computed(() => publicFormPath({
+    singleJurisdiction,
     id: schemaId,
     jurisdictionSlug: currentWorkspace.value?.jurisdictionSlug,
     organisationSlug: currentWorkspace.value?.organisationSlug

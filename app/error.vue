@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import { de, en } from '@nuxt/ui/locale';
 import CitizenPage from '~/components/citizen/Page.vue';
 import {
     publicHomePath,
+    isCitizenBrandingRoute,
     publicLoginPath,
     publicWorkspaceFromRoute,
     type PublicFormPathInput
@@ -19,6 +21,7 @@ const props = defineProps<{
 
 const { t, locale } = useI18n();
 const route = useRoute();
+const singleJurisdiction = useSingleJurisdiction();
 
 // The error page replaces app.vue, so it brings its own UApp (labels of the
 // Nuxt UI controls in the page language) and the frame of every public
@@ -38,7 +41,7 @@ const organisationMissing = computed(() => errorCode.value === 'organisation_not
  * An unmatched route has no workspace parameter. If the first path segment
  * resolves to a municipality, use its frame, branding and link back.
  */
-const routeWorkspace = computed(() => publicWorkspaceFromRoute(route));
+const routeWorkspace = computed(() => publicWorkspaceFromRoute(route, singleJurisdiction));
 const pathSlug = computed(() => {
     if (workspaceMissing.value || organisationMissing.value || routeWorkspace.value.jurisdictionSlug) return null;
     const segment = (route.path || '').split('/')[1]?.toLowerCase() ?? '';
@@ -50,7 +53,8 @@ const frameWorkspace = computed<PublicFormPathInput>(() => {
     if (workspaceMissing.value) return {};
     if (pathWorkspace.value) return { jurisdictionSlug: pathWorkspace.value };
     const workspace = routeWorkspace.value;
-    return organisationMissing.value ? { jurisdictionSlug: workspace.jurisdictionSlug } : workspace;
+    const { organisationSlug: _organisationSlug, ...jurisdiction } = workspace;
+    return organisationMissing.value ? jurisdiction : workspace;
 });
 const homePath = computed(() => publicHomePath(frameWorkspace.value));
 const loginPath = computed(() => publicLoginPath(frameWorkspace.value));
@@ -95,7 +99,10 @@ const errorIcon = computed(() => {
     }
 });
 
-usePublicPrimaryTheme(computed(() => frameWorkspace.value.jurisdictionSlug));
+usePublicPrimaryTheme(
+    computed(() => frameWorkspace.value.jurisdictionSlug),
+    computed(() => isCitizenBrandingRoute(route, singleJurisdiction))
+);
 useHead({ title: errorTitle });
 
 const homeLabel = computed(() => workspaceMissing.value ? t('errors.chooseMunicipality') : t('errors.goHome'));

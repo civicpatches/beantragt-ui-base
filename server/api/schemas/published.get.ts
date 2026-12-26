@@ -1,3 +1,4 @@
+import { publicFormPath } from '../../../app/utils/public-form-path';
 /**
  * GET /api/schemas/published
  *
@@ -19,6 +20,7 @@ export default defineEventHandler(async (event) => {
 
     try {
         const query = getQuery(event);
+        const singleJurisdiction = useRuntimeConfig(event).public?.singleJurisdiction;
         const organisationInput = query.organisation ?? query.organization ?? query.org;
         const hasJurisdictionInput = query.jurisdiction !== undefined;
         const hasOrganisationInput = query.organisation !== undefined || query.organization !== undefined || query.org !== undefined;
@@ -34,7 +36,8 @@ export default defineEventHandler(async (event) => {
             });
         }
         if (
-            (hasJurisdictionInput && !jurisdictionSlug)
+            (singleJurisdiction && jurisdictionSlug !== singleJurisdiction)
+            || (hasJurisdictionInput && !jurisdictionSlug)
             || (hasOrganisationInput && !organisationSlug)
             || (hasOrganisationInput && !jurisdictionSlug)
         ) {
@@ -57,11 +60,14 @@ export default defineEventHandler(async (event) => {
                 proxyRateLimitIp: getClientIp(event)
             })
             : await fetchDiscoverableSchemas();
-        const data = localizeDiscoverableSchemas(schemas.filter((schema) => {
+        const scoped = schemas.filter((schema) => {
             if (jurisdictionSlug && schema.jurisdictionSlug !== jurisdictionSlug) return false;
             if (organisationSlug && schema.organisationSlug !== organisationSlug) return false;
             return true;
-        }), locale);
+        });
+        const data = localizeDiscoverableSchemas(singleJurisdiction
+            ? scoped.map(schema => ({ ...schema, path: publicFormPath({ ...schema, singleJurisdiction }) }))
+            : scoped, locale);
         setHeader(event, 'Cache-Control', includeDrafts ? 'no-store' : 'public, max-age=300');
         return { data };
     } catch (e: unknown) {

@@ -12,7 +12,7 @@ import { isApplicationAssignedToCurrentUser } from '~~/casework-layer/app/utils/
 import { deadlineDateKey, isCompletedApplication, isDeadlineOverdue } from '~~/casework-layer/app/utils/application-deadline';
 import { uniqueStatusesByMachineName } from '~/utils/workflow-status';
 import { formatDate } from '~/composables/useFormatters';
-import { applicantStatusMailKey, NOTE_IN_MAIL_FLAG } from '~~/casework-layer/app/utils/applicant-notice';
+import { applicantStatusMailKey, REJECTION_FLAG } from '~~/casework-layer/app/utils/applicant-notice';
 import {
     adminEmptyValueClass,
     adminFilterEmptyClass,
@@ -25,7 +25,6 @@ import {
     adminThClass
 } from '~~/casework-layer/app/utils/admin-table';
 import AdminSelectionBar from './SelectionBar.vue';
-import UnreadApplicantMessageLink from './UnreadApplicantMessageLink.vue';
 import { useUnreadApplications } from '~~/casework-layer/app/composables/useUnreadApplications';
 import StaffExtensionOutlet from '~~/casework-layer/app/components/StaffExtensionOutlet.vue';
 import type { CaseListActionsContext } from '~~/casework-layer/app/utils/staff-extensions';
@@ -527,7 +526,7 @@ onMounted(() => {
 });
 type ToggleableColumn = keyof typeof columnVisibility.value;
 
-const referenceColumnWidth = 240;
+const referenceColumnWidth = 300;
 const tableMinWidth = computed(() => 32 + referenceColumnWidth + 200 + 108
   + (columnVisibility.value.created ? 108 : 0)
   + (showAssignmentColumn.value ? 120 : 0)
@@ -535,14 +534,23 @@ const tableMinWidth = computed(() => 32 + referenceColumnWidth + 200 + 108
   + dynamicColumns.value.length * 192
   + (columnVisibility.value.email ? 200 : 0));
 
-function otherEvents(row: ApplicationRow) {
-    return applicationEventItems(row.events).filter(event => event.kind !== 'message');
+function rowEvents(row: ApplicationRow) {
+    return applicationEventItems(row.events);
 }
 
 function remainingEventsText(row: ApplicationRow): string {
-    return otherEvents(row).slice(2)
+    return rowEvents(row).slice(2)
         .map(event => t(`admin.table.events.${event.kind}`, { count: event.count }, event.count))
         .join('; ');
+}
+
+function overflowEventItems(row: ApplicationRow): DropdownMenuItem[] {
+    return rowEvents(row).slice(2).map(event => ({
+        label: t(`admin.table.events.${event.kind}`, { count: event.count }, event.count),
+        icon: event.icon,
+        ui: { itemLeadingIcon: event.color === 'error' ? 'text-error group-data-highlighted:text-error' : event.color === 'warning' ? 'text-warning group-data-highlighted:text-warning' : 'text-muted' },
+        to: { ...detailRoute(row.id), hash: `#${event.sectionId}` }
+    }));
 }
 const columnToggleItems = computed(() => [
     { key: 'created' as const, label: t('admin.detail.submitted'), show: true },
@@ -789,8 +797,8 @@ const statusConfirmDescription = computed(() => {
         : t('admin.table.bulkStatusConfirmDescription', { count: statusConfirmCount.value, status });
     return `${change} ${t(applicantStatusMailKey(statusConfirmCount.value))}`;
 });
-/** The list sends no note, so a rejection from here carries no reason. */
-const statusConfirmWithoutReason = computed(() => Boolean(statusConfirm.value?.flags.includes(NOTE_IN_MAIL_FLAG)));
+/** A rejection mail carries no reason (see applicant-notice). */
+const statusConfirmWithoutReason = computed(() => Boolean(statusConfirm.value?.flags.includes(REJECTION_FLAG)));
 
 function openStatusConfirm(machineName: string, label: string, flags: string[] = []) {
     if (bulkBusy.value || bulkDeleteBusy.value) return;
@@ -1511,7 +1519,7 @@ function detailRoute(id: string) {
               />
             </td>
             <td :class="adminTdClass">
-              <div class="flex flex-wrap items-center gap-x-2">
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <NuxtLink
                   :to="detailRoute(row.id)"
                   class="min-w-0 max-w-full break-words font-mono rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
@@ -1519,9 +1527,12 @@ function detailRoute(id: string) {
                 >
                   {{ row.referenceNumber || row.id.slice(0, 8) }}
                 </NuxtLink>
-                <span class="ms-auto inline-flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
+                <span
+                  v-if="rowEvents(row).length"
+                  class="ms-auto inline-flex shrink-0 flex-nowrap items-center gap-1 ps-1 whitespace-nowrap"
+                >
                   <ApplicationEventPill
-                    v-for="event in otherEvents(row).slice(0, 2)"
+                    v-for="event in rowEvents(row).slice(0, 2)"
                     :key="event.kind"
                     :kind="event.kind"
                     :count="event.count"
@@ -1530,30 +1541,26 @@ function detailRoute(id: string) {
                     data-test="event-marker"
                     @click.stop
                   />
-                  <UTooltip
-                    v-if="otherEvents(row).length > 2"
-                    :text="remainingEventsText(row)"
-                    :content="{ side: 'top' }"
-                    :ui="fullTextTooltipUi"
+                  <UDropdownMenu
+                    v-if="rowEvents(row).length > 2"
+                    :items="overflowEventItems(row)"
+                    :content="{ align: 'start' }"
+                    :ui="{ content: 'max-w-xs', item: 'items-center', itemLabel: 'whitespace-normal text-clip [overflow-wrap:anywhere]' }"
                   >
-                    <ULink
-                      :to="{ ...detailRoute(row.id), hash: `#${otherEvents(row)[2]!.sectionId}` }"
+                    <UButton
+                      type="button"
+                      color="neutral"
+                      variant="ghost"
+                      size="xs"
+                      :label="`+${rowEvents(row).length - 2}`"
                       :aria-label="`${row.referenceNumber || row.id.slice(0, 8)}: ${remainingEventsText(row)}`"
-                      class="inline-flex min-h-6 shrink-0 items-center rounded-sm text-xs text-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                      class="h-6 min-w-6 justify-center rounded-full px-1.5 py-0 tabular-nums"
                       data-test="event-overflow"
-                      raw
                       @click.stop
-                    >+{{ otherEvents(row).length - 2 }}</ULink>
-                  </UTooltip>
+                    />
+                  </UDropdownMenu>
                 </span>
               </div>
-              <UnreadApplicantMessageLink
-                v-if="row.events?.message"
-                :count="row.events.message"
-                :to="{ ...detailRoute(row.id), hash: '#application-messages' }"
-                :reference="row.referenceNumber || row.id.slice(0, 8)"
-                data-test="unread-message-link"
-              />
             </td>
             <td :class="[adminTdClass, 'whitespace-nowrap']">
               <div class="flex min-w-0 items-center gap-1.5">

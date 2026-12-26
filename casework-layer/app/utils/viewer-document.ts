@@ -5,7 +5,7 @@ export interface ViewerDocument {
     fieldId: string | null
     personBlock: string | null
     originalName: string | null
-    mime: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/tiff' | null
+    mime: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/tiff' | 'application/xml' | null
     pageCount: number
     state: string | null
     fileUrl: string | null

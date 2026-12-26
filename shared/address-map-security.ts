@@ -52,6 +52,7 @@ export function addressMapContentSecurityPolicy(
     const devSockets = development ? ' ws: wss:' : '';
     return [
         `connect-src 'self'${devSockets}${external}`,
-        `img-src 'self' data: blob:${external}`
+        `img-src 'self' data: blob:${external}`,
+        'font-src \'self\''
     ].join('; ');
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSingleJurisdiction } from '~/composables/useSingleJurisdiction';
 import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui';
 import type { PublicOrgNode, PublicOrgCatalogResponse } from '~/types/org-catalog';
 import {
@@ -38,6 +39,7 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n();
 const router = useRouter();
+const singleJurisdiction = useSingleJurisdiction();
 const route = useRoute();
 const { isStaff, isAdmin, user } = useAuth();
 const {
@@ -161,10 +163,12 @@ const currentInitial = computed(() =>
 
 const selectedPublicWorkspace = computed(() => publicWorkspaceFromKey(selectedWorkspaceKey.value));
 const citizenViewPath = computed(() => publicStartPath({
+    singleJurisdiction,
     jurisdictionSlug: currentWorkspace.value?.jurisdictionSlug || selectedPublicWorkspace.value.jurisdictionSlug,
     organisationSlug: currentWorkspace.value?.organisationSlug || selectedPublicWorkspace.value.organisationSlug
 }));
 const profilePath = computed(() => publicMyDataPath({
+    singleJurisdiction,
     jurisdictionSlug: currentWorkspace.value?.jurisdictionSlug || selectedPublicWorkspace.value.jurisdictionSlug,
     organisationSlug: currentWorkspace.value?.organisationSlug || selectedPublicWorkspace.value.organisationSlug
 }));
@@ -177,7 +181,8 @@ const functionSearchAccess = computed(() => ({
     isAdmin: isAdmin.value,
     isPlatformAdmin: user.value?.roles.includes('administrator') ?? false,
     inOrganisationWorkspace: currentWorkspace.value?.type === 'organisation',
-    canCreateFormSchema: currentWorkspace.value?.canCreateFormSchema === true
+    canCreateFormSchema: currentWorkspace.value?.canCreateFormSchema === true,
+    agentAvailable: currentWorkspace.value?.agentAvailable === true
 }));
 
 /** Sections present on the open application page; `null` away from it. Read from the DOM. */
@@ -449,7 +454,9 @@ function onSelectCatalog(event: Event, jurisdictionSlug: string, orgSlug: string
     const target = resolveOrgWorkspaceTarget(
         jurisdictionSlug,
         orgSlug,
-        knownWorkspaceKeys.value
+        knownWorkspaceKeys.value,
+        '/admin',
+        singleJurisdiction
     );
 
     closePalette();
@@ -469,7 +476,7 @@ function selectBreadcrumbSlug(slug: string) {
     const jurisdictionSlug = activeJurisdictionSlug.value;
     if (!jurisdictionSlug || !slug || slug === currentWorkspace.value?.organisationSlug) return;
 
-    const target = resolveOrgWorkspaceTarget(jurisdictionSlug, slug, knownWorkspaceKeys.value);
+    const target = resolveOrgWorkspaceTarget(jurisdictionSlug, slug, knownWorkspaceKeys.value, '/admin', singleJurisdiction);
     if (target.workspaceKey) {
         switchWorkspace(target.workspaceKey);
     } else if (target.routePath) {
