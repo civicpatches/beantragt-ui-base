@@ -79,6 +79,7 @@ function applicationResource(application: StaffApplicationListProjection, includ
     const attributes: Record<string, unknown> = {
         field_reference_number: application.referenceNumber ?? null,
         field_applicant_email: application.applicant?.email ?? null,
+        applicant_email_protected: application.applicantEmailProtected === true,
         field_due_date: application.dueDate ?? null,
         field_effective_allowed_next: application.canChangeStatus === true ? application.status?.allowedNextIds ?? [] : [],
         can_change_status: application.canChangeStatus === true,

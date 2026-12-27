@@ -50,6 +50,12 @@ function significantQueryTokens(query: string): string[] {
         .filter(token => token.length >= 3 && !NATURAL_QUERY_FILLER_WORDS.has(token));
 }
 
+/** "parken" also finds "Bewohnerparkausweis": a German verb without its ending. */
+function matchesToken(haystack: string, token: string): boolean {
+    return haystack.includes(token)
+      || (token.length >= 6 && token.endsWith('en') && haystack.includes(token.slice(0, -2)));
+}
+
 /** Filter the localized catalog locally. An empty query preserves its order. */
 export function filterFormCatalog<T extends FormCatalogSearchItem>(forms: T[], query: string): T[] {
     const needle = normalizeFormCatalogSearchText(query);
@@ -62,7 +68,7 @@ export function filterFormCatalog<T extends FormCatalogSearchItem>(forms: T[], q
 
     return forms.filter((form) => {
         const haystack = normalizeFormCatalogSearchText(`${form.title} ${form.description || ''}`);
-        const matchedTokens = queryTokens.filter(token => haystack.includes(token)).length;
+        const matchedTokens = queryTokens.filter(token => matchesToken(haystack, token)).length;
         return haystack.includes(needle)
           || (queryTokens.length > 0 && matchedTokens >= requiredTokenMatches);
     });

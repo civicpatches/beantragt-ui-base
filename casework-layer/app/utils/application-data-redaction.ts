@@ -1,6 +1,11 @@
 // Brackets mark it as a placeholder, never a value, also after copy and paste.
 export const PROTECTED_VALUE_LABEL = '[geschützt]';
 
+/** The applicant's address for lists, exports and print: "protected" is not the same as "not given". */
+export function applicantEmailText(row: { email?: string | null, emailProtected?: boolean }): string {
+    return row.email || (row.emailProtected ? PROTECTED_VALUE_LABEL : '');
+}
+
 const ENCRYPTED_MARKER = '__beantragt_encrypted';
 const REDACTED_MARKER = '__beantragt_redacted';
 

@@ -22,6 +22,7 @@ import {
     formatPrintAttachmentSize,
     withoutManifestFileFields
 } from '~~/casework-layer/app/utils/application-print';
+import { applicantEmailText } from '~~/casework-layer/app/utils/application-data-redaction';
 import { repeatedFieldIds } from '~~/casework-layer/app/utils/application-data-sections';
 import { parseStoredFormSchema } from '~/utils/form-schema';
 import { buildStatusMap } from '~/utils/workflow-status';
@@ -124,7 +125,7 @@ const application = computed(() => {
         referenceNumber: attrs.field_reference_number ?? '',
         status: statusInfo?.machineName ?? 'new',
         statusLabel: statusInfo?.label,
-        email: attrs.field_applicant_email ?? null,
+        email: applicantEmailText({ email: attrs.field_applicant_email, emailProtected: attrs.applicant_email_protected }),
         schemaVersion: attrs.field_schema_version ?? null,
         origin: attrs.field_origin ?? null,
         data: safeJsonParse(attrs.field_data),

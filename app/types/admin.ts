@@ -313,6 +313,8 @@ export interface ApplicationRow {
     referenceNumber: string
     statusId: string | null
     email: string | null
+    /** The address exists but is protected, so the list cannot show or search it. */
+    emailProtected?: boolean
     schemaId: string | null
     assignedToId?: string | null
     assignedTeamId?: string | null

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { FormField } from '~/types/form';
 import type { DropdownMenuItem } from '@nuxt/ui';
-import { redactApplicationExportValue } from '~~/casework-layer/app/utils/application-data-redaction';
+import { applicantEmailText, redactApplicationExportValue } from '~~/casework-layer/app/utils/application-data-redaction';
 import { isMetadataOnlyApplicationExport } from '~~/casework-layer/app/utils/application-export-coverage';
 import type { CaseListActionsContext } from '~~/casework-layer/app/utils/staff-extensions';
 
@@ -53,7 +53,7 @@ function exportCsv() {
         const cells = [
             row.referenceNumber || '',
             props.context.statusOf(row)?.label || '',
-            row.email || '',
+            applicantEmailText(row),
             row.created ? new Date(row.created).toISOString() : ''
         ];
         if (props.context.showFormColumn) {
@@ -91,7 +91,7 @@ async function exportExcel() {
                     field_workflow_status: props.context.statusOf(row)?.machineName ?? '',
                     field_workflow_status_label: props.context.statusOf(row)?.label ?? '',
                     field_form_title: props.context.schema ? undefined : (row.schemaId ? props.context.schemaLabels[row.schemaId] : undefined),
-                    field_applicant_email: row.email ?? undefined,
+                    field_applicant_email: applicantEmailText(row) || undefined,
                     created: row.created
                 }))
             }

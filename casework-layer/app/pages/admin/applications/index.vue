@@ -109,6 +109,9 @@ async function loadApplications() {
 onMounted(loadApplications);
 watch(formId, () => {
     showUnconfirmed.value = false;
+    // The table of the next form mounts now and must not see the rows of the last one.
+    loading.value = true;
+    rows.value = [];
 });
 watch([selectedWorkspaceKey, currentUserId, formId, showUnconfirmed], loadApplications, { flush: 'post' });
 </script>

@@ -4,6 +4,7 @@ import { normalizeFormAddressValue } from './form-address';
 import { numberFieldIds } from './attachment-result-schema';
 import { attachmentAnalysisPrompts } from './attachment-analysis-prompts';
 import { AMBIGUOUS_AMOUNT, PLAIN_AMOUNT, canonicalCurrencyAmount, currencyConstraintIssues, finiteDecimalValue, isCurrencyField } from './form-currency';
+import { hasIbanShape, isValidIban } from '#shared/iban';
 import { failsPublicValidationPattern, publicValidationPattern } from './public-validation-pattern';
 
 const FORM_FIELD_TYPE_SET = new Set<string>(FORM_FIELD_TYPES);
@@ -203,7 +204,7 @@ const PRECHECK_CONTEXT_SOURCE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-
 const PRECHECK_MACHINE_ID_PATTERN = /^[a-z][a-z0-9_]{0,99}$/u;
 
 export interface FormFieldValidationIssue {
-    code: 'required' | 'format' | 'pattern' | 'option' | 'minLength' | 'maxLength' | 'min' | 'max' | 'step' | 'number_format' | 'number_ambiguous' | 'fileMaxCount' | 'fileMaxSize'
+    code: 'required' | 'format' | 'pattern' | 'option' | 'minLength' | 'maxLength' | 'min' | 'max' | 'step' | 'number_format' | 'number_ambiguous' | 'checksum' | 'fileMaxCount' | 'fileMaxSize'
     value?: number
     format?: FormFieldFormat
 }
@@ -2466,9 +2467,11 @@ export function fieldUsesDefaultFormatRule(field: Pick<FormField, 'type' | 'form
     const defaults = field.format ? FIELD_FORMAT_DEFAULTS[field.format]?.validation : FIELD_TYPE_VALIDATION_DEFAULTS[field.type];
     if (!defaults?.pattern) return false;
     if (field.publishedPattern) return false;
-    return field.validation?.pattern === defaults.pattern
-      && (field.validation.minLength ?? defaults.minLength) === defaults.minLength
-      && (field.validation.maxLength ?? defaults.maxLength) === defaults.maxLength;
+    // A wider length limit changes nothing, the pattern already decides; a narrower one is a rule of its own.
+    const { pattern, minLength = 0, maxLength = Infinity } = field.validation ?? {};
+    return pattern === defaults.pattern
+      && minLength <= (defaults.minLength ?? 0)
+      && maxLength >= (defaults.maxLength ?? Infinity);
 }
 
 export function isFieldValueEmpty(value: unknown): boolean {
@@ -2570,6 +2573,11 @@ export function validateFormFieldValue(field: FormField, value: unknown, { local
                 format: field.format
             });
             return issues;
+        }
+
+        // Another shape is a format error below; this is a typing error in the digits.
+        if (field.format === 'iban' && hasIbanShape(trimmed) && !isValidIban(trimmed)) {
+            return [{ code: 'checksum', format: field.format }];
         }
     }
 

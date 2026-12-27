@@ -407,7 +407,7 @@ const loginDraftError = ref('');
 const loginDraftAlert = ref<HTMLElement | null>(null);
 const draftScope = computed(() => ({ schemaId, ...formWorkspace.value }));
 const loginPath = computed(() => publicLoginPath(formWorkspace.value));
-let preparedReturn: string | null = null;
+const preparedReturn = ref<string | null>(null);
 let preparingLogin = false;
 
 async function prepareLoginReturn(): Promise<string | null> {
@@ -448,8 +448,8 @@ async function prepareLoginReturn(): Promise<string | null> {
                 }
             }
         }
-        preparedReturn = router.resolve(target).fullPath;
-        return preparedReturn;
+        preparedReturn.value = router.resolve(target).fullPath;
+        return preparedReturn.value;
     } finally {
         preparingLogin = false;
     }
@@ -520,9 +520,16 @@ leaveConfirmation.register(intent => hasEnteredValues.value ? askToLeave(intent)
 
 onBeforeRouteLeave((to) => {
     if (!hasEnteredValues.value || leaveConfirmation.alreadyConfirmed()) return true;
-    if (preparedReturn && to.path === loginPath.value && to.query?.redirect === preparedReturn) return true;
+    if (preparedReturn.value && to.path === loginPath.value && to.query?.redirect === preparedReturn.value) return true;
     return askToLeave('leave');
 });
+
+// Reloading or closing the tab loses the entries too; only the browser can ask then.
+// A prepared sign-in has saved them already.
+useUnsavedChangesGuard(computed(() => hasEnteredValues.value && !preparedReturn.value), { routes: false });
+watch([formData, identityData], () => {
+    preparedReturn.value = null;
+}, { deep: true });
 
 // Status tracking URL for the confirmation page
 const statusUrl = computed(() => {

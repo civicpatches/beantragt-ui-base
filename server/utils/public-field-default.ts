@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { validationPatternRefusal } from '../../app/utils/form-schema';
+import { isValidIban } from '#shared/iban';
 
 /** A published default is a field value, never an arbitrary schema property. */
 export function publicFieldDefault(field: Record<string, unknown>, value: unknown): string | number | boolean | undefined {
@@ -73,7 +74,7 @@ function validFormat(field: Record<string, unknown>, value: string): boolean {
     if (field.type === 'tel') return /^[+0-9()\-/\s]{6,20}$/u.test(value);
     switch (field.format) {
         case 'postal_code': return /^[0-9]{5}$/u.test(value);
-        case 'iban': return /^[A-Za-z]{2}[0-9]{2}[A-Za-z0-9 ]{11,30}$/u.test(value);
+        case 'iban': return isValidIban(value);
         case 'bic': return /^[A-Za-z]{6}[A-Za-z0-9]{2}([A-Za-z0-9]{3})?$/u.test(value);
         case 'tax_id': return /^[0-9]{11}$/u.test(value);
         case 'url': return validPhpHttpUrl(value);

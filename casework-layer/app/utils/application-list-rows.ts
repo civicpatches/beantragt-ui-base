@@ -20,6 +20,7 @@ export function applicationListRows(response: AdminApplicationsResponse, formId?
             referenceNumber: item.attributes.field_reference_number ?? '',
             statusId,
             email: item.attributes.field_applicant_email ?? null,
+            emailProtected: item.attributes.applicant_email_protected === true,
             schemaId,
             assignedToId: hasAssignment && assignedRel && !Array.isArray(assignedRel) ? assignedRel.id : null,
             assignedTeamId: hasAssignment && teamRel && !Array.isArray(teamRel) ? teamRel.id : null,

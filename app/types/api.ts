@@ -223,6 +223,8 @@ export interface ApplicationAttributes {
     /** Application workflow status is an entity_reference; use relationships.field_workflow_status. */
     field_workflow_status?: string | null
     field_applicant_email: string | null
+    /** Drupal keeps the address out of the projection because the form asks for protected data. */
+    applicant_email_protected?: boolean
     field_reference_number: string | null
     field_due_date?: string | null
     /** Effective quick-transition UUIDs calculated for this application. */

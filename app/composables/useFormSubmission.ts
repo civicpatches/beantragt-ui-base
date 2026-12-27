@@ -560,7 +560,7 @@ export function useFormSubmission(options: {
         if (!field || field.computed || !isFieldVisible(field.id)) return false;
 
         const code = data.issue;
-        const message = code === 'required' || code === 'option' || code === 'number_format' || code === 'number_ambiguous'
+        const message = code === 'required' || code === 'option' || code === 'number_format' || code === 'number_ambiguous' || code === 'checksum'
             ? formatValidationError(field, { code })
             : t('form.invalidField', { label: getLocalizedFormFieldLabel(field, locale.value) });
         setSubmitErrors({ [field.id]: message });

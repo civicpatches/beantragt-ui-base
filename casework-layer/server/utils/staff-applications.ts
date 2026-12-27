@@ -39,6 +39,7 @@ export interface StaffApplicationProjection {
     applicant?: {
         email?: string | null
     }
+    applicantEmailProtected?: boolean
     crmData?: Record<string, unknown> | null
     workflowAttributes?: Record<string, unknown> | null
     submittedAt?: string | null
@@ -111,6 +112,7 @@ export function staffApplicationJsonApiAttributes(
 ): Record<string, unknown> {
     const attributes: Record<string, unknown> = {
         field_applicant_email: application?.applicant?.email ?? null,
+        applicant_email_protected: application?.applicantEmailProtected === true,
         field_due_date: application?.dueDate ?? null
     };
     if (options.includeCrm) {

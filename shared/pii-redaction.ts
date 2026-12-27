@@ -1,3 +1,5 @@
+import { hasValidIbanCheckDigits } from './iban';
+
 export type PiiKind = 'address'
   | 'bic'
   | 'birthdate'
@@ -50,15 +52,7 @@ function isValidIban(value: string): boolean {
         return false;
     }
 
-    let remainder = 0;
-    const rearranged = normalized.slice(4) + normalized.slice(0, 4);
-    for (const char of rearranged) {
-        const expanded = /\d/.test(char) ? char : String(char.charCodeAt(0) - 55);
-        for (const digit of expanded) {
-            remainder = (remainder * 10 + Number(digit)) % 97;
-        }
-    }
-    return remainder === 1;
+    return hasValidIbanCheckDigits(normalized);
 }
 
 const PATTERNS: PatternDefinition[] = [

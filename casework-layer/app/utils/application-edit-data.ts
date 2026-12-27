@@ -309,6 +309,8 @@ export function collectApplicationEditValidationIssues(
             }
 
             for (const issue of validateFormFieldValue(field, editedData[field.id])) {
+                // Submitted before the check digits were verified: Drupal keeps unchanged answers.
+                if (issue.code === 'checksum' && editedData[field.id] === storedData[field.id]) continue;
                 issues.push({ field, issue });
             }
         }
@@ -328,7 +330,9 @@ export function collectApplicationEditValidationIssues(
             }
             edited.forEach((value, index) => {
                 if (!isEntryElementVisible(field, entrySection, editedData, index)) return;
+                const stored = storedData[fieldId];
                 for (const issue of validateFormFieldValue(field, entryElementForCheck(field, value))) {
+                    if (issue.code === 'checksum' && Array.isArray(stored) && stored[index] === value) continue;
                     issues.push({ field, issue, entry: entryRef(entrySection, index) });
                 }
             });

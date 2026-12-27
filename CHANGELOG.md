@@ -2,6 +2,24 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.21.0 (2026-12-27)
+
+The version number follows the joint release; this release adds no new features to the open edition.
+
+### Bug Fixes
+
+* **auth:** recognise a wrong code by its status and put the focus on the email field
+* **auth:** say why a sign-in code was refused and announce it once
+* **casework:** end the remembered search with the session on every staff page
+* **casework:** keep the page of the list, drop filters without cases and forget the search on sign-out
+* **casework:** mark protected applicant addresses and keep the list view after opening a case
+* **form:** ask before a reload when only the contact details changed after a prepared sign-in
+* **form:** ask for an email address by the same rule as the server
+* **form:** verify the check digits of an IBAN and name the expected format
+* **i18n:** give the upper limit of the waiting time
+* **i18n:** name the waiting time and shorten the format hints
+* **public:** keep the legal links, find forms by verb and warn before a reload drops entries
+
 ## 0.20.2 (2026-12-26)
 
 Maintenance release without changes to this component.

@@ -10,6 +10,13 @@ import { serverUiMode } from '../../utils/ui-mode';
 import { drupalSessionCookieHeader } from '../../utils/session';
 import { withCitizenAccountName, type CitizenAuthResponse } from '../../utils/citizen-account-name';
 
+/** `/auth/verify-code` answers with an English sentence and no code, so the status names the reason. */
+const REASONS: Record<number, string> = {
+    400: 'errors.auth.codeInvalidOrExpired',
+    401: 'errors.auth.codeInvalidOrExpired',
+    429: 'errors.auth.tooManyAttempts'
+};
+
 export default defineEventHandler(async (event) => {
     requireSameOriginRequest(event);
     setPrivateNoStore(event);
@@ -65,11 +72,12 @@ export default defineEventHandler(async (event) => {
             const upstreamCode = data && typeof data === 'object' && 'code' in data
                 ? (data as { code?: unknown }).code
                 : undefined;
+            const code = REASONS[response.status] ?? 'errors.auth.verificationFailed';
             throw createError({
                 statusCode: response.status,
-                message: 'errors.auth.verificationFailed',
+                message: code,
                 data: {
-                    code: 'errors.auth.verificationFailed',
+                    code,
                     upstreamCode: typeof upstreamCode === 'string' ? upstreamCode : undefined,
                     challengeConsumed: true
                 }
@@ -94,8 +102,8 @@ export default defineEventHandler(async (event) => {
 
         throw createError({
             statusCode: 401,
-            message: 'errors.auth.codeInvalidOrExpired',
-            data: { code: 'errors.auth.codeInvalidOrExpired' }
+            message: 'errors.auth.verificationFailed',
+            data: { code: 'errors.auth.verificationFailed' }
         });
     }
 });

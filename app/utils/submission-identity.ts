@@ -5,6 +5,7 @@ import type {
     FormSubmissionAuthProvider,
     FormSubmissionIdentityRequirement
 } from '~/types/form';
+import { isSensitiveFlag } from '~/utils/form-schema';
 
 export interface SubmissionIdentityData {
     fullName: string
@@ -92,6 +93,7 @@ type NameFieldCandidate = { id?: unknown, label?: unknown, crm_key?: unknown };
 const GIVEN_NAME_IDS = ['given_name', 'first_name', 'firstname', 'vorname', 'applicant_given_name', 'applicant_first_name'];
 const GIVEN_NAME_LABELS = ['vorname', 'given name', 'first name'];
 const FAMILY_NAME_IDS = ['family_name', 'last_name', 'lastname', 'surname', 'nachname', 'familienname', 'applicant_family_name', 'applicant_last_name'];
+const EMAIL_IDS = ['email', 'e_mail', 'applicant_email'];
 const FAMILY_NAME_LABELS = ['familienname', 'nachname', 'family name', 'last name', 'surname'];
 
 /**
@@ -113,18 +115,14 @@ export function isFamilyNameField(field: NameFieldCandidate): boolean {
       || FAMILY_NAME_LABELS.includes(normalizeText(field.label));
 }
 
+/**
+ * Same rule as both servers, read from the public projection of the form. A
+ * field that only carries the label "E-Mail" can belong to somebody else, and
+ * a protected one never serves as mail address.
+ */
 function isEmailField(field: FormField): boolean {
-    if (field.crm_key === 'person.email') return true;
-
-    const id = normalizeText(field.id);
-    const label = normalizeText(field.label);
-    return id === 'email'
-      || id === 'e_mail'
-      || id === 'applicant_email'
-      || label === 'e-mail'
-      || label === 'e-mail-adresse'
-      || label === 'email'
-      || label === 'email address';
+    return !isSensitiveFlag(field.sensitive)
+      && (field.crm_key === 'person.email' || EMAIL_IDS.includes(normalizedFieldId(field.id)));
 }
 
 export function resolveSubmissionIdentityRequirements(schema: FormSchema): SubmissionIdentityRequirements {

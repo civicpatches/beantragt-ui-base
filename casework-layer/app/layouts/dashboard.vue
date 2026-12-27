@@ -134,6 +134,12 @@ function announceLogoutFailed() {
     logoutFailed.value = true;
 }
 
+// A search term of the case list can be an email address: it ends with the session, whatever staff page is open.
+const caseListView = useState<unknown>('staff-application-list-view', () => null);
+watch(user, (current) => {
+    if (!current) caseListView.value = null;
+});
+
 async function handleLogout() {
     clearRedirect();
     logoutFailed.value = false;

@@ -236,6 +236,8 @@ export function useAdminApplicationDataEdit(options: {
                 return t('form.maxValueField', { label: field.label, value: issue.value });
             case 'step':
                 return t('form.stepValueField', { label: field.label, value: issue.value });
+            case 'checksum':
+                return t('form.formatRule.ibanCheckDigits', { label: field.label });
             case 'format':
                 return t('form.invalidFormatField', { label: field.label });
             case 'pattern':
@@ -254,6 +256,7 @@ export function useAdminApplicationDataEdit(options: {
             case 'max': return t('admin.detail.entryError.max', { value: issue.value ?? '' });
             case 'step': return t('admin.detail.entryError.step', { value: issue.value ?? '' });
             case 'option': return t('admin.detail.entryError.option');
+            case 'checksum': return t('admin.detail.entryError.ibanCheckDigits');
             default: return t('admin.detail.entryError.format');
         }
     }

@@ -1,6 +1,6 @@
 import { computed, effectScope, ref, watch, type Ref } from 'vue';
 import type { FormField } from '~/types/form';
-import { fieldUsesDefaultFormatRule, getLocalizedFormFieldLabel, isFieldValueEmpty, isWholeNumberField, localizedNumberConstraint, validateFormFieldValue, type FormFieldValidationIssue } from '~/utils/form-schema';
+import { fieldUsesDefaultFormatRule, getLocalizedFormFieldLabel, getLocalizedFormFieldPlaceholder, isFieldValueEmpty, isWholeNumberField, localizedNumberConstraint, validateFormFieldValue, type FormFieldValidationIssue } from '~/utils/form-schema';
 import { isCurrencyField } from '~/utils/form-currency';
 import { formatFileSize } from '~/utils/file-size';
 
@@ -12,8 +12,13 @@ const FORMAT_RULE_MESSAGE_KEYS: Partial<Record<NonNullable<FormField['format']> 
     email: 'form.formatRule.email',
     tel: 'form.formatRule.tel',
     date: 'form.formatRule.date',
-    postal_code: 'form.formatRule.postalCode'
+    postal_code: 'form.formatRule.postalCode',
+    iban: 'form.formatRule.iban',
+    bic: 'form.formatRule.bic',
+    tax_id: 'form.formatRule.taxId'
 };
+/** "z. B. MS-AB 123" is a usual placeholder; only the part after it is an example. */
+const EXAMPLE_PREFIX = /^(?:z\.\s?B\.|zum Beispiel|Beispiel|e\.\s?g\.|for example|example)[:,]?\s*/iu;
 const FORMAT_RULE_ISSUE_CODES = new Set(['minLength', 'maxLength', 'format', 'pattern']);
 
 export function useFieldValidation(
@@ -46,8 +51,20 @@ export function useFieldValidation(
         return t(key, { label });
     }
 
+    /** The placeholder, if it would pass the field's own check: a real example of the wanted format. */
+    function validExample(field: FormField): string | null {
+        const example = getLocalizedFormFieldPlaceholder(field, locale.value)?.trim().replace(EXAMPLE_PREFIX, '') ?? '';
+        return example && !validateFormFieldValue(field, example, { publishedPatterns: true }).length ? example : null;
+    }
+
+    function exampleMessage(field: FormField, label: string): string | null {
+        const example = validExample(field);
+        return example ? t('form.invalidFormatExampleField', { label, example }) : null;
+    }
+
     function formatValidationError(field: FormField, issue: FormFieldValidationIssue): string {
         const label = getLocalizedFormFieldLabel(field, locale.value);
+        if (issue.code === 'checksum') return t('form.formatRule.ibanCheckDigits', { label });
         if (issue.code === 'pattern' || (field.format && FORMAT_RULE_ISSUE_CODES.has(issue.code))) {
             const ruleMessage = formatRuleMessage(field, label);
             if (ruleMessage) return ruleMessage;
@@ -84,8 +101,10 @@ export function useFieldValidation(
                 }
                 if (isWholeNumberField(field)) return t('form.wholeNumberField', { label });
                 if (field.type === 'number') return t('form.numberFormatField', { label });
-                return t('form.invalidFormatField', { label });
+                if (field.format === 'url' && !field.publishedPattern) return t('form.formatRule.url', { label });
+                return exampleMessage(field, label) ?? t('form.invalidFormatField', { label });
             case 'pattern':
+                return exampleMessage(field, label) ?? t('form.invalidField', { label });
             default:
                 return t('form.invalidField', { label });
         }

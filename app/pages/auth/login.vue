@@ -47,12 +47,9 @@
         />
         {{ t('auth.login.signingIn') }}
       </p>
+      <!-- An error speaks for itself: the alert below has its own live region. -->
       <span
-        v-else-if="displayError"
-        class="sr-only"
-      >{{ t('auth.login.errorPrefix', { error: displayError }) }}</span>
-      <span
-        v-else-if="step === 'code-sent' && !showSignedIn && !manualDemo"
+        v-else-if="!displayError && step === 'code-sent' && !showSignedIn && !manualDemo"
         class="sr-only"
       >{{ t('auth.login.codeSentAria', { email: codeSentEmail }) }}</span>
     </div>
@@ -644,8 +641,11 @@ async function handleVerifyCode() {
         if (citizenHost && result.refusedOnHost) {
             email.value = '';
             focusField(emailField.value);
-        } else if (!result.refusedOnHost) {
+        } else if (showCodeStep.value) {
             focusCodeField();
+        } else if (!result.refusedOnHost) {
+            // A refused code is used up and the page is back at the address: one key press asks for a new code.
+            void nextTick(() => emailField.value?.inputRef?.focus());
         }
     }
 }

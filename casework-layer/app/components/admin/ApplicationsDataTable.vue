@@ -7,7 +7,7 @@ import type { ApplicationRow } from '~/types';
 import type { UnconfirmedApplicationRow } from '~/types/admin';
 import type { DropdownMenuItem, TableColumn } from '@nuxt/ui';
 import type { ResolvedStatus, ResolvedStatusRef } from '~/utils/workflow-status';
-import { redactApplicationExportValue } from '~~/casework-layer/app/utils/application-data-redaction';
+import { applicantEmailText, redactApplicationExportValue } from '~~/casework-layer/app/utils/application-data-redaction';
 import { isApplicationAssignedToCurrentUser } from '~~/casework-layer/app/utils/application-assignment-filter';
 import { deadlineDateKey, isCompletedApplication, isDeadlineOverdue } from '~~/casework-layer/app/utils/application-deadline';
 import { uniqueStatusesByMachineName } from '~/utils/workflow-status';
@@ -154,7 +154,29 @@ const filterStatuses = computed(() => uniqueStatusesByMachineName(new Map(
 )));
 
 // ── Toolbar state ─────────────────────────────────────────────────
-const search = ref('');
+type SortKey = 'referenceNumber' | 'status' | 'form' | 'dueDate' | 'created';
+interface ListView {
+    scope: string
+    search: string
+    status: string
+    form: string
+    mine: boolean
+    overdue: boolean
+    dueSoon: boolean
+    review: boolean
+    sortKey: SortKey
+    sortDir: 'asc' | 'desc'
+    page: number
+    pageSize: number
+}
+const listScope = computed(() => JSON.stringify([route.path, selectedWorkspaceKey?.value, props.currentUserId, props.applicationFormId]));
+// Opening a case and coming back keeps the list as it was. Only in memory:
+// a search term can be an email address and must stay out of the address bar.
+const viewScope = computed(() => JSON.stringify([listScope.value, route.query.deadline]));
+const listView = useState<ListView | null>('staff-application-list-view', () => null);
+const lastView = props.currentUserId && listView.value?.scope === viewScope.value ? listView.value : null;
+
+const search = ref(lastView?.search ?? '');
 const unconfirmedSearch = ref('');
 const unconfirmedPage = ref(1);
 const visibleSearch = computed({
@@ -177,8 +199,7 @@ const filteredUnconfirmedRows = computed(() => {
     return rows.filter(row => [row.referenceNumber, row.applicantName, row.confirmationEmail]
         .some(value => value?.toLowerCase().includes(term)));
 });
-const statusFilter = ref<string>('all'); // machine name or 'all'
-const listScope = computed(() => JSON.stringify([route.path, selectedWorkspaceKey?.value, props.currentUserId, props.applicationFormId]));
+const statusFilter = ref<string>(lastView?.status ?? 'all'); // machine name or 'all'
 const unreadPreference = props.enableUnreadMessages
     ? useState<{ scope: string, form: string } | null>('staff-unread-application-filter', () => null)
     : ref(null);
@@ -189,16 +210,16 @@ const unreadOnly = computed({
     }
 });
 watch(unreadOnly, active => emit('unread-filter-change', active), { immediate: true });
-const formFilter = ref(unreadOnly.value ? unreadPreference.value?.form ?? 'all' : 'all');
+const formFilter = ref(unreadOnly.value ? unreadPreference.value?.form ?? 'all' : lastView?.form ?? 'all');
 watch(listScope, () => {
     formFilter.value = unreadOnly.value ? unreadPreference.value?.form ?? 'all' : 'all';
 });
 watch(formFilter, (form) => {
     if (unreadOnly.value) unreadPreference.value = { scope: listScope.value, form };
 });
-const mineOnly = ref(false);
-const overdueOnly = ref(route.query.deadline === 'overdue');
-const dueSoonOnly = ref(route.query.deadline === 'soon');
+const mineOnly = ref(lastView?.mine ?? false);
+const overdueOnly = ref(lastView?.overdue ?? route.query.deadline === 'overdue');
+const dueSoonOnly = ref(lastView?.dueSoon ?? route.query.deadline === 'soon');
 // The function search links here with `?deadline=overdue`; follow the query
 // while the list is open, not only on mount.
 watch(() => route.query.deadline, (deadline) => {
@@ -206,7 +227,7 @@ watch(() => route.query.deadline, (deadline) => {
     dueSoonOnly.value = deadline === 'soon';
 });
 /** Only applications whose status left the form's published workflow. */
-const reviewOnly = ref(false);
+const reviewOnly = ref(lastView?.review ?? false);
 
 const canFilterMine = computed(() => Boolean((props.currentUserId || props.currentTeamIds.length > 0) && props.assignmentFilterAvailable));
 // The filter is a real choice only while at least one loaded row is marked.
@@ -228,9 +249,8 @@ const statusFilterOptions = computed(() => [
 ]);
 
 // ── Sorting ───────────────────────────────────────────────────────
-type SortKey = 'referenceNumber' | 'status' | 'form' | 'dueDate' | 'created';
-const sortKey = ref<SortKey>('created');
-const sortDir = ref<'asc' | 'desc'>('desc');
+const sortKey = ref<SortKey>(lastView?.sortKey ?? 'created');
+const sortDir = ref<'asc' | 'desc'>(lastView?.sortDir ?? 'desc');
 
 const unreadFormId = computed(() => props.applicationFormId ?? (props.showFormColumn && formFilter.value !== 'all' ? formFilter.value : undefined));
 const unreadQuery = computed(() => props.enableUnreadMessages
@@ -375,8 +395,8 @@ const filteredRows = computed(() => {
 });
 
 // ── Pagination ────────────────────────────────────────────────────
-const page = ref(1);
-const pageSize = ref(25);
+const page = ref(lastView?.page ?? 1);
+const pageSize = ref(lastView?.pageSize ?? 25);
 const pagedUnconfirmedRows = computed(() => {
     const start = (unconfirmedPage.value - 1) * pageSize.value;
     return filteredUnconfirmedRows.value.slice(start, start + pageSize.value);
@@ -410,6 +430,8 @@ const emptyMessage = computed(() => {
     return t('admin.table.noMatches');
 });
 
+const filtersActive = computed(() => Boolean(search.value.trim()) || statusFilter.value !== 'all' || formFilter.value !== 'all'
+  || mineOnly.value || overdueOnly.value || dueSoonOnly.value || reviewOnly.value || unreadOnly.value);
 /** An empty list is one line in the card, a list without a hit adds "Filter zurücksetzen". */
 const emptyBecauseFiltered = computed(() => unreadOnly.value || props.rows.length > 0);
 const unreadSummary = computed(() => unreadNextCursor.value
@@ -450,15 +472,15 @@ watch(
         reviewOnly,
         unreadOnly,
         pageSize,
-        () => props.currentUserId,
-        () => props.currentTeamIds.join(','),
-        () => props.assignmentFilterAvailable
+        () => props.currentUserId
     ],
     () => {
         page.value = 1;
         clearSelection();
     }
 );
+// Both arrive with the rows: they must not throw a remembered page away.
+watch([() => props.currentTeamIds.join(','), () => props.assignmentFilterAvailable], clearSelection);
 
 watch([() => props.currentUserId, () => props.currentTeamIds.join(','), () => props.assignmentFilterAvailable], ([currentUserId, currentTeamIds, assignmentFilterAvailable]) => {
     if ((!currentUserId && !currentTeamIds) || !assignmentFilterAvailable) mineOnly.value = false;
@@ -467,6 +489,44 @@ watch([() => props.currentUserId, () => props.currentTeamIds.join(','), () => pr
 watch(canFilterReview, (available) => {
     if (!available) reviewOnly.value = false;
 });
+
+watch(() => ({
+    scope: viewScope.value,
+    search: search.value,
+    status: statusFilter.value,
+    form: formFilter.value,
+    mine: mineOnly.value,
+    overdue: overdueOnly.value,
+    dueSoon: dueSoonOnly.value,
+    review: reviewOnly.value,
+    sortKey: sortKey.value,
+    sortDir: sortDir.value,
+    page: page.value,
+    pageSize: pageSize.value
+}), (view) => {
+    // Signing out while the list is open forgets the search term.
+    listView.value = props.currentUserId ? view : null;
+});
+// A clerk who has just handled the last case of a filter comes back to rows without that choice.
+let restoring = Boolean(lastView);
+watch([() => props.loading, () => props.rows], () => {
+    if (!restoring || props.loading || !props.rows.length) return;
+    restoring = false;
+    if (unreadOnly.value) return;
+    if (!statusFilterOptions.value.some(option => option.value === statusFilter.value)) statusFilter.value = 'all';
+    if (!formOptions.value.some(option => option.value === formFilter.value)) formFilter.value = 'all';
+    if (!canFilterReview.value) reviewOnly.value = false;
+    if (!canFilterMine.value) mineOnly.value = false;
+}, { immediate: true });
+// The remembered page can be gone once the rows have loaded.
+watch(total, (count) => {
+    const lastPage = Math.max(1, Math.ceil(count / pageSize.value));
+    if (count && page.value > lastPage) page.value = lastPage;
+});
+/** Protected addresses are not in the list, so a search for one finds nothing: say it. */
+const protectedSearchHint = computed(() => !showUnconfirmed.value && Boolean(search.value.trim())
+  && (search.value.includes('@') || !filteredRows.value.length)
+  && displayedRows.value.some(row => row.emailProtected));
 
 // ── Dynamic columns (per-form) ────────────────────────────────────
 const dynamicColumns = computed<(FormField & { sectionTitle: string })[]>(() => {
@@ -1063,6 +1123,24 @@ function detailRoute(id: string) {
             :ui="checkboxUi"
           />
         </div>
+        <!-- An empty list has the same button in its own line. -->
+        <UButton
+          v-if="filtersActive && filteredRows.length"
+          data-test="filters-reset"
+          color="neutral"
+          variant="ghost"
+          :label="t('admin.table.resetFilters')"
+          @click="resetFilters"
+        />
+      </div>
+      <div aria-live="polite">
+        <p
+          v-if="protectedSearchHint"
+          data-test="protected-search-hint"
+          class="text-sm text-muted"
+        >
+          {{ t('admin.table.protectedSearchHint') }}
+        </p>
       </div>
     </div>
 
@@ -1675,14 +1753,14 @@ function detailRoute(id: string) {
               :class="adminTdClass"
             >
               <UTooltip
-                :text="row.email || '-'"
+                :text="applicantEmailText(row) || '-'"
                 :content="{ side: 'top' }"
                 :ui="fullTextTooltipUi"
               >
                 <span
                   class="block truncate rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   tabindex="0"
-                >{{ row.email || '-' }}</span>
+                >{{ applicantEmailText(row) || '-' }}</span>
               </UTooltip>
             </td>
           </tr>

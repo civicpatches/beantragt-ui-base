@@ -10,6 +10,8 @@ import { PUBLIC_CONTENT_FALLBACKS } from '~/utils/public-content-fallbacks';
 
 type FooterLinkCache = Record<string, PublicContentFooterLink[]>;
 
+const REQUIRED_PAGE_KEYS: ReadonlySet<string> = new Set(['privacy', 'legal_notice', 'accessibility']);
+
 function cacheKey(workspace: PublicFormPathInput, locale: string): string {
     return `${workspace.jurisdictionSlug || ''}:${workspace.organisationSlug || ''}:${localeOrDefault(locale)}`;
 }
@@ -20,8 +22,8 @@ function cacheKey(workspace: PublicFormPathInput, locale: string): string {
  * The page list of a municipality is loaded by the start page only, which
  * already asked for it; it hands the answer over with `remember()`. Every
  * other page reads that answer when it is there and otherwise links the five
- * standard pages by key. The accessibility statement also stays linked when
- * the page list omits it. The footer adds no request to any page load.
+ * standard pages by key. The pages the law asks for stay linked when the page
+ * list omits them. The footer adds no request to any page load.
  * A standard page the municipality has not filled in says so itself.
  */
 export function usePublicFooterLinks(workspace: ComputedRef<PublicFormPathInput>) {
@@ -46,10 +48,10 @@ export function usePublicFooterLinks(workspace: ComputedRef<PublicFormPathInput>
     const links = computed(() => {
         const remembered = cache.value[key.value];
         if (!remembered?.length) return standardLinks.value;
-        if (remembered.some(link => link.key === 'accessibility')) return remembered;
-
-        const accessibilityFallback = standardLinks.value.filter(link => link.key === 'accessibility');
-        return [...remembered, ...accessibilityFallback]
+        const missing = standardLinks.value.filter(link => link.key && REQUIRED_PAGE_KEYS.has(link.key)
+          && !remembered.some(own => own.key === link.key));
+        if (!missing.length) return remembered;
+        return [...remembered, ...missing]
             .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
     });
 
