@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3';
 import { normalizeApplicationEvents, normalizeApplicationEventSnapshot } from '~~/app/utils/application-events';
+import type { ApplicationHistoryEntry } from '~~/casework-layer/app/utils/application-history';
 import type { AdminApplicationEvents, AdminApplicationEventCounts, AdminUnreadApplicationsPage, ApplicationDataEditBlockedReason } from '~~/app/types/admin';
 
 export interface StaffWorkspaceScope {
@@ -159,6 +160,26 @@ export async function fetchStaffApplicationEvents(event: H3Event, workspace: Sta
         throw createSafeError({ statusCode: 502, message: 'errors.server.drupalRequestFailed' });
     }
     return normalizeApplicationEventSnapshot(response.meta?.events);
+}
+
+/** Reads the case history: status changes and corrections as metadata, without values or reasons. */
+export async function fetchStaffApplicationHistory(event: H3Event, workspace: StaffWorkspaceScope, applicationId: string): Promise<ApplicationHistoryEntry[]> {
+    const params = staffWorkspaceParams(workspace);
+    params.set('includeHistory', '1');
+    const response = await drupalSessionFetch<{
+        data?: { id: string }
+        meta?: { history?: ApplicationHistoryEntry[] }
+    }>(event, `/api/internal/staff/applications/${applicationId}/events?${params}`);
+    if (response.data?.id !== applicationId || !Array.isArray(response.meta?.history)) {
+        throw createSafeError({ statusCode: 502, message: 'errors.server.drupalRequestFailed' });
+    }
+    return response.meta.history.map(({ kind, timestamp, author, label, color }) => ({
+        kind,
+        timestamp,
+        author: author && { role: author.role, name: author.name },
+        label,
+        color
+    }));
 }
 
 export async function fetchStaffApplicationIndex(

@@ -162,6 +162,24 @@ export function isValidSubmissionEmail(value: string): boolean {
     return EMAIL_PATTERN.test(value);
 }
 
+/**
+ * The address the servers take for the application: the first filled e-mail
+ * field of the submitted data, then the contact block, then the account of a
+ * sign-in by e-mail code.
+ */
+export function submittedEmailAddress(
+    schema: FormSchema,
+    submittedData: Record<string, unknown>,
+    identityEmail: string,
+    user: { email?: string, auth_provider?: string } | null | undefined
+): string {
+    const field = schema.sections
+        .flatMap(section => section.fields)
+        .find(candidate => isEmailField(candidate) && normalizeSubmissionEmail(submittedData[candidate.id]));
+    const entered = field ? String(submittedData[field.id]) : identityEmail;
+    return entered.trim() || (user?.auth_provider === 'passwordless' && user.email) || '';
+}
+
 export function submissionConfirmationRecipient(
     recipientField: string | null | undefined,
     submittedData: Record<string, unknown>,

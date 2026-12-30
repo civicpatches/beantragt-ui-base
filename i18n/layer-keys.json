@@ -26,6 +26,7 @@
     "admin.settings.decisions",
     "admin.settings.email",
     "admin.settings.workflow",
+    "admin.setup.officeWorkspaceTitle",
     "admin.setup.review.publishConfirmInternet",
     "admin.setup.review.publishConfirmIntranet",
     "admin.setup.review.publishConfirmMunicipality",

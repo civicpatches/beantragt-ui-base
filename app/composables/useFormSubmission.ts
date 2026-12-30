@@ -14,6 +14,7 @@ import { localeOrDefault } from '~/utils/locale-routing';
 import { useFieldValidation } from '~/composables/useFieldValidation';
 import type { DeliveryRoute, PublicSchemaDeliveryOffer } from '~/types/delivery';
 import { deliveryOfferHasChoice, UNCONFIGURED_DELIVERY_OFFER } from '~/utils/delivery-offer';
+import { formDeviceSaveKey, removeFormDeviceSave } from '~/utils/form-device-save';
 import { copyFormValueOrigins, formFieldWasEdited, isUntouchedFormDefault, restoreFormFieldOrigin } from '~/utils/form-value-origin';
 import { profileDateValue, profileOptionValue, profilePropertyForPrefillField, splitStreetAndHouseNumber, type ApplicantPrefillProfile } from '~/utils/profile-prefill';
 import {
@@ -23,6 +24,7 @@ import {
     resolveSubmissionIdentityRequirements,
     SUBMISSION_STAFF_ROLES,
     submissionConfirmationRecipient,
+    submittedEmailAddress,
     supplementalApplicationData,
     supplementalIdentityData,
     type SubmissionIdentityData,
@@ -691,6 +693,8 @@ export function useFormSubmission(options: {
                     );
                 }
             }
+            // Whichever surface submitted: the copy on this device has done its job.
+            removeFormDeviceSave(formDeviceSaveKey(schemaIdRef.value));
             applicationResult.value = application;
         } catch (e: unknown) {
             if (applyServerValidationError(e)) return;
@@ -700,40 +704,71 @@ export function useFormSubmission(options: {
         }
     }
 
+    /** Whether the field still holds what the profile filled in. */
+    function isProfilePrefill(fieldId: string): boolean {
+        const applied = appliedFormPrefills.get(fieldId);
+        return applied !== undefined && applied.appliedFingerprint === prefillValueFingerprint(formData.value[fieldId]);
+    }
+
+    /** Whether the citizen answered the field. Defaults and values the profile filled in do not count. */
+    function hasEnteredValue(field: FormField): boolean {
+        const value = formData.value[field.id];
+        if (isEmptyPrefillTarget(value) || value === false) return false;
+        if (field.defaultValue !== undefined && prefillValueFingerprint(value) === prefillValueFingerprint(field.defaultValue)) return false;
+        return !isProfilePrefill(field.id);
+    }
+
+    /**
+     * Name and email address as typed, without those of the profile and
+     * without the address a sign-in by email code brings along anyway.
+     */
+    function enteredIdentity(): SubmissionIdentityData {
+        const user = auth.user.value;
+        const sessionEmail = submittedWithLogin.value && user?.auth_provider === 'passwordless' ? normalizeSubmissionEmail(user.email) : '';
+        const typed = (key: keyof SubmissionIdentityData): string => {
+            const value = identityData.value[key];
+            if (!value.trim() || appliedIdentityPrefills.get(key)?.appliedValue === value) return '';
+            return key === 'email' && sessionEmail && normalizeSubmissionEmail(value) === sessionEmail ? '' : value;
+        };
+        return { fullName: typed('fullName'), email: typed('email') };
+    }
+
     /**
      * Whether the citizen typed or uploaded something a page change would
-     * lose. Defaults, values the profile filled in and the e-mail address
-     * of the session do not count; after submitting nothing is at stake.
+     * lose; after submitting nothing is at stake.
      */
     const hasEnteredValues = computed(() => {
         if (applicationResult.value) return false;
-        for (const section of options.schema.value?.sections || []) {
-            for (const field of section.fields) {
-                const value = formData.value[field.id];
-                if (isEmptyPrefillTarget(value) || value === false) continue;
-                const fingerprint = prefillValueFingerprint(value);
-                if (field.defaultValue !== undefined && fingerprint === prefillValueFingerprint(field.defaultValue)) continue;
-                if (appliedFormPrefills.get(field.id)?.appliedFingerprint === fingerprint) continue;
-                return true;
-            }
-        }
-        const sessionEmail = normalizeSubmissionEmail(auth.user.value?.email ?? '');
-        for (const key of ['fullName', 'email'] as const) {
-            const value = identityData.value[key].trim();
-            if (!value) continue;
-            if (appliedIdentityPrefills.get(key)?.appliedValue === identityData.value[key]) continue;
-            if (key === 'email' && sessionEmail && normalizeSubmissionEmail(value) === sessionEmail) continue;
-            return true;
-        }
-        return false;
+        if (options.schema.value?.sections.some(section => section.fields.some(hasEnteredValue))) return true;
+        const { fullName, email } = enteredIdentity();
+        return Boolean(fullName || email);
     });
 
     /**
-     * Mirrors the server rule: an application gets a confirmation mail
-     * unless a citizen session with an allowed login owns it
-     * (PublicApplicationApiController, submit proxy ownerUuid).
+     * Mirrors the server rule (EmailConfirmationTokenService::requiresConfirmation):
+     * without a sign-in every application gets a confirmation link, with one
+     * only an address that is not the verified mailbox of the account.
      */
-    const emailConfirmationExpected = computed(() => identityRequirements.value.authMode === 'anonymous' || !loggedInForSubmission.value);
+    const submittedWithLogin = computed(() => identityRequirements.value.authMode !== 'anonymous' && loggedInForSubmission.value);
+    const unconfirmedAccountEmail = computed(() => {
+        const user = auth.user.value;
+        if (!submittedWithLogin.value || !options.schema.value) return '';
+        const email = submittedEmailAddress(
+            options.schema.value,
+            buildVisibleFormData(options.schema.value),
+            identityRequirements.value.email === 'none' ? '' : identityData.value.email,
+            user
+        );
+        if (!isValidSubmissionEmail(email)) return '';
+        const verified = user?.email_verified ? normalizeSubmissionEmail(user.email) : '';
+        return normalizeSubmissionEmail(email) === verified ? '' : email;
+    });
+    const emailConfirmationAhead = computed(() => {
+        if (!submittedWithLogin.value) return t('form.emailConfirmationAhead');
+        return unconfirmedAccountEmail.value
+            ? t('form.emailConfirmationAheadForAddress', { email: unconfirmedAccountEmail.value })
+            : '';
+    });
 
     const formLength = computed<FormLength>(() => {
         let sections = 0;
@@ -770,7 +805,11 @@ export function useFormSubmission(options: {
         validationSummary,
         privacyConsentError,
         hasEnteredValues,
-        emailConfirmationExpected,
+        hasEnteredValue,
+        isProfilePrefill,
+        enteredIdentity,
+        isStaffSession,
+        emailConfirmationAhead,
         formLength,
         identityData,
         identityErrors,

@@ -72,11 +72,12 @@ function retentionText(application: ErasureKeptApplication): string {
     if (erasureRetentionKind(application) === 'date' && application.retention.deleteAfter) {
         const duration = erasureRetentionDuration(application.retention.days);
         const durationText = t(`citizen.myData.erasure.duration.${duration.unit}`, { count: duration.count }, duration.count);
+        const held = application.retention.held === true;
         // The cleanup runs on cron; a date already past means "next run".
         if (Date.parse(application.retention.deleteAfter) <= Date.now()) {
-            return t('citizen.myData.erasure.retentionOverdue', { duration: durationText });
+            return t(held ? 'citizen.myData.erasure.retentionHeldOverdue' : 'citizen.myData.erasure.retentionOverdue', { duration: durationText });
         }
-        return t('citizen.myData.erasure.retentionDate', {
+        return t(held ? 'citizen.myData.erasure.retentionHeld' : 'citizen.myData.erasure.retentionDate', {
             date: formatDate(application.retention.deleteAfter),
             duration: durationText
         });

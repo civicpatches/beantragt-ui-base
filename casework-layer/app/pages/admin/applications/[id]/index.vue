@@ -17,6 +17,7 @@ import { APPLICATION_MESSAGE_COMPOSER, flashEventTarget, registeredApplicationEv
 import { useAdminApplicationEvents } from '~~/casework-layer/app/composables/useAdminApplicationEvents';
 import type { AdminAssignmentSelection } from '~~/casework-layer/app/composables/useAdminApplicationAssignment';
 import type { FormSchema } from '~/types/form';
+import type { CommentAddedResult } from '~/types/application-comments';
 import type { CasePendingTransfer, CaseTransferTrigger } from '~/types/case-transfers';
 import { safeJsonParse } from '~/composables/useFormatters';
 import { parseStoredFormSchema } from '~/utils/form-schema';
@@ -26,6 +27,7 @@ import {
     caseDetailHandlers,
     type CaseDataSavedHandler,
     type CaseDetailPanelContext,
+    type CaseMessageSentHandler,
     type CaseResponseReleasedHandler,
     type CaseStatusChangedHandler
 } from '~~/casework-layer/app/utils/case-detail-context';
@@ -708,6 +710,7 @@ function workflowAttributeListLabel(key: string): string {
 const statusChangedHandlers = caseDetailHandlers<CaseStatusChangedHandler>();
 const dataSavedHandlers = caseDetailHandlers<CaseDataSavedHandler>();
 const responseReleasedHandlers = caseDetailHandlers<CaseResponseReleasedHandler>();
+const messageSentHandlers = caseDetailHandlers<CaseMessageSentHandler>();
 
 async function refreshAfterStatusChange() {
     await refresh();
@@ -811,6 +814,13 @@ watch(status, (value, previous) => {
 function onResponseReleased() {
     void refreshEventCounts().catch(() => {});
     for (const handler of responseReleasedHandlers.current()) handler();
+}
+
+/** A message to the applicant is part of the case, also when the status stays. */
+function onMessageAdded(result: CommentAddedResult) {
+    void onCommentAdded(result);
+    if (result.visibility !== 'public') return;
+    for (const handler of messageSentHandlers.current()) handler();
 }
 
 /** Unsent transfers reported by the transfer panel; a data edit stops them. */
@@ -922,7 +932,8 @@ const caseDetailPanelContext: CaseDetailPanelContext = {
     setTransferTrigger: onTransferTrigger,
     onStatusChanged: handler => statusChangedHandlers.add(handler),
     onDataSaved: handler => dataSavedHandlers.add(handler),
-    onResponseReleased: handler => responseReleasedHandlers.add(handler)
+    onResponseReleased: handler => responseReleasedHandlers.add(handler),
+    onMessageSent: handler => messageSentHandlers.add(handler)
 };
 
 useHead({
@@ -1314,7 +1325,7 @@ useHead({
             :initial-visibility="commentInitialVisibility"
             :public-send-label="commentPublicSendLabel"
             @attachment="openMessageAttachment"
-            @comment-added="onCommentAdded"
+            @comment-added="onMessageAdded"
           />
         </template>
         <template #deadline>
@@ -1374,6 +1385,8 @@ useHead({
             }"
             :rollback-status="rollbackStatusDisplay"
             :rollback-revision="rollbackStatusRevision"
+            :history-query="applicationQuery"
+            :version="application.version"
             :rollback-refusal="rollbackRefusal"
             :rollback-kept-note="rollbackKeptNoteShown"
             :status-action-busy="statusActionBusy"

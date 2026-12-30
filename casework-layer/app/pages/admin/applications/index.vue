@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AdminApplicationsResponse, ApplicationRow, FormSchemaCollectionResponse } from '~/types';
 import type { AdminUnconfirmedApplicationsResponse, UnconfirmedApplicationRow } from '~/types/admin';
+import StaffExtensionOutlet from '~~/casework-layer/app/components/StaffExtensionOutlet.vue';
 import { classifySettingsLoadFailure } from '~~/casework-layer/app/composables/useSettingsLoadState';
 import { hasApplicationAssignmentRelationship } from '~~/casework-layer/app/utils/application-assignment-filter';
 import { applicationListRows, applicationListFormLabels } from '~~/casework-layer/app/utils/application-list-rows';
@@ -153,6 +154,9 @@ watch([selectedWorkspaceKey, currentUserId, formId, showUnconfirmed], loadApplic
         : t('admin.applications.limitedDescription', { count: rows.length })"
       class="mb-4"
     />
+
+    <!-- What a layer has to say about cases the list may not have loaded. -->
+    <StaffExtensionOutlet name="case-list-notice" />
 
     <!-- The page's one table: a card without a title, the page title names it. -->
     <AppCard>

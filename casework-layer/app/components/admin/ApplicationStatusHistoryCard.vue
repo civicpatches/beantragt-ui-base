@@ -28,6 +28,9 @@ const props = defineProps<{
     rollbackRefusal?: string | null
     /** The note of a refused undo, when the sentence has no way on to carry it to. */
     rollbackKeptNote?: string | null
+    /** Workspace query and case version, for the full history below. */
+    historyQuery: Record<string, unknown>
+    version: string | null
     /** Values recorded with status changes. */
     workflowAttributes?: Record<string, unknown>
     workflowAttributeLabel?: (key: string) => string
@@ -158,6 +161,12 @@ function statusDotStyle(color?: string | null): Record<string, string> | undefin
     >
       {{ t('admin.detail.noStatusHistory') }}
     </p>
+
+    <AdminApplicationHistoryTimeline
+      :application-id="currentStatus.id"
+      :query="historyQuery"
+      :version="version"
+    />
 
     <!-- Facts list, stacked: the side column is too narrow for label and value side by side. -->
     <div

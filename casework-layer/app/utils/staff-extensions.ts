@@ -64,7 +64,7 @@ export interface StaffPathRule {
 }
 
 export type StaffOutletName
-    = | 'case-detail-panels' | 'case-document-review' | 'case-agent' | 'case-docgen' | 'case-delivery' | 'case-transfers' | 'case-supplements' | 'case-attachment-insight' | 'case-list-actions' | 'general-applicant-profile'
+    = | 'case-detail-panels' | 'case-document-review' | 'case-agent' | 'case-docgen' | 'case-delivery' | 'case-transfers' | 'case-supplements' | 'case-attachment-insight' | 'case-list-actions' | 'case-list-notice' | 'general-applicant-profile'
       | 'form-integration-hint' | 'form-editor-source' | 'form-editor-settings' | 'form-editor-bulk-status' | 'form-editor-chat' | 'form-field-analysis'
       | 'form-list-toolbar' | 'form-list-empty-actions' | 'form-list-row-actions' | 'fim-imported-actions';
 

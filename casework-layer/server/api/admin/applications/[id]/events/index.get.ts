@@ -1,4 +1,4 @@
-import { fetchStaffApplicationEvents, staffWorkspaceParams } from '../../../../../utils/staff-applications';
+import { fetchStaffApplicationEvents, fetchStaffApplicationHistory, staffWorkspaceParams } from '../../../../../utils/staff-applications';
 import {
     DATA_EDIT_HISTORY_CURSOR_INVALID,
     type ApplicationDataCorrection,
@@ -9,7 +9,7 @@ function invalidCursor() {
     return createSafeError({ statusCode: 400, message: DATA_EDIT_HISTORY_CURSOR_INVALID, data: { code: DATA_EDIT_HISTORY_CURSOR_INVALID } });
 }
 
-/** The default request reads event counts. Correction history requires an explicit opt-in. */
+/** The default request reads event counts. The case history and the correction history each require an explicit opt-in. */
 export default defineEventHandler(async (event) => {
     await requireStaff(event);
     setPrivateNoStore(event);
@@ -18,6 +18,9 @@ export default defineEventHandler(async (event) => {
     validateUuid(id, 'applicationId');
     const workspace = await resolveRequiredAdminWorkspace(event);
     const query = getQuery(event);
+    if (query.includeHistory === '1') {
+        return { meta: { history: await fetchStaffApplicationHistory(event, workspace, id) } };
+    }
     if (query.includeDataCorrections !== '1') {
         const events = await fetchStaffApplicationEvents(event, workspace, id);
         return { meta: { events } };

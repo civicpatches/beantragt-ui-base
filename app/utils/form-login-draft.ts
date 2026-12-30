@@ -20,6 +20,8 @@ interface DraftInputs {
     attachmentFieldIds: string[]
     identity: SubmissionIdentityData
     deliveryRoute: DeliveryRoute | null
+    /** The entries were being saved on this device; the return goes on with that. */
+    savedOnDevice: boolean
 }
 
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,6 +119,7 @@ export function saveFormLoginDraft(scope: DraftScope, schema: FormSchema, inputs
             ...formLoginDraftFields(schema, inputs.values),
             identity: { fullName: inputs.identity.fullName, email: inputs.identity.email },
             deliveryRoute: inputs.deliveryRoute,
+            savedOnDevice: inputs.savedOnDevice,
             id,
             scope: scopeKey(scope),
             returnPath,
@@ -158,6 +161,7 @@ export function takeFormLoginDraft(id: string, scope: DraftScope, schema: FormSc
             fullName: typeof draft.identity.fullName === 'string' ? draft.identity.fullName : '',
             email: typeof draft.identity.email === 'string' ? draft.identity.email : ''
         },
-        deliveryRoute: isDeliveryRoute(draft.deliveryRoute) ? draft.deliveryRoute : null
+        deliveryRoute: isDeliveryRoute(draft.deliveryRoute) ? draft.deliveryRoute : null,
+        savedOnDevice: draft.savedOnDevice === true
     };
 }

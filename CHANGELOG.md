@@ -2,6 +2,24 @@
 
 Changes of the open edition. Earlier releases were not published.
 
+## 0.22.1 (2026-12-30)
+
+Maintenance release without changes to this component.
+
+## 0.22.0 (2026-12-29)
+
+### Features
+
+* announce the confirmation link for an unconfirmed contact address
+* **form:** let citizens save their entries on this device and continue later
+* show all status changes and corrections of a case as a timeline
+
+### Bug Fixes
+
+* **form:** keep a typed address when the form does not take the current sign-in
+* **form:** keep a typed address when the sign-in does not bring it along
+* **ui:** shorten the confirmation notices and tie the one before submitting to the button
+
 ## 0.21.1 (2026-12-28)
 
 Maintenance release without changes to this component.

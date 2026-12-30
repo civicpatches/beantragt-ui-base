@@ -6,6 +6,7 @@ import { formatDate } from '~/composables/useFormatters';
 import { useApplicant, type ApplicantConsentKind, type ApplicantProfileData } from '~/composables/useApplicant';
 import ErasureOverview from '~/components/citizen/ErasureOverview.vue';
 import DataList, { type DataListItem } from '~/components/citizen/DataList.vue';
+import { removeAllFormDeviceSaves } from '~/utils/form-device-save';
 import { clearSubmissionDrafts } from '~/utils/submission-draft-storage';
 import type { ErasurePreview, ErasureSummary } from '~/utils/citizen-erasure';
 import {
@@ -340,6 +341,7 @@ async function requestDeletion() {
         confirmedPreview.value = deletePreview.value;
         erasureSummary.value = await deleteMyData();
         clearSubmissionDrafts();
+        removeAllFormDeviceSaves();
 
         deleteSuccess.value = true;
         showDeleteDialog.value = false;

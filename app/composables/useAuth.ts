@@ -6,6 +6,7 @@
  *
  */
 import { resolveApiErrorMessageWithTranslator } from '~/composables/api/useApiErrorMessage';
+import { removeAllFormDeviceSaves } from '~/utils/form-device-save';
 import { clearFormLoginDraft } from '~/utils/form-login-draft';
 
 import { STAFF_HOST_ERROR } from '#shared/ui-mode';
@@ -19,6 +20,7 @@ interface AuthUser {
     roles: string[]
     auth_provider?: string
     assurance_level?: string | null
+    email_verified?: boolean
 }
 
 interface AuthState {
@@ -355,6 +357,7 @@ export function useAuth() {
                 method: 'POST'
             });
             clearFormLoginDraft();
+            removeAllFormDeviceSaves();
             expireSession();
             return true;
         } catch (e: unknown) {
@@ -363,6 +366,7 @@ export function useAuth() {
               ?? (e as { response?: { status?: number } }).response?.status;
             if (status === 401 || await sessionIsGone()) {
                 clearFormLoginDraft();
+                removeAllFormDeviceSaves();
                 expireSession();
                 return true;
             }

@@ -24,6 +24,7 @@ export interface AuthUser {
     roles: string[]
     auth_provider?: string
     assurance_level?: string | null
+    email_verified?: boolean
 }
 
 interface AuthStatusResponse {

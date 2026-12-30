@@ -4,10 +4,12 @@ import { PUBLIC_CONTENT_RETRY_STATUS_CODES } from '~/utils/public-content-fetch'
 import PendingSubmissionNotice from '~/components/citizen/PendingSubmissionNotice.vue';
 import CitizenPage from '~/components/citizen/Page.vue';
 import SubmissionReceipt from '~/components/citizen/SubmissionReceipt.vue';
-import type { FormSchema, PublicAttachmentAnalysisDisclosure, ProfileConsentOffers } from '~/types/form';
+import type { FormField, FormSchema, PublicAttachmentAnalysisDisclosure, ProfileConsentOffers } from '~/types/form';
 import PublicContentPlacement from '~/components/content/PublicContentPlacement.vue';
 import SubmissionLogin from '~/components/submission/Login.vue';
 import FormDisclosure from '~/components/submission/FormDisclosure.vue';
+import DeviceSave from '~/components/submission/DeviceSave.vue';
+import DeviceSaveReturn from '~/components/submission/DeviceSaveReturn.vue';
 import ProfileConsent from '../../../forms/ProfileConsent.vue';
 import DeliveryRouteChoice from '~/components/DeliveryRouteChoice.vue';
 import {
@@ -23,8 +25,13 @@ import {
     SUBMISSION_IDENTITY_ANCHOR_ID
 } from '~/composables/useFormSubmission';
 import FormErrorSummary from '~/components/form/ErrorSummary.vue';
+import { useFormDeviceSave } from '~/composables/useFormDeviceSave';
 import { useLeaveConfirmation } from '~/composables/useLeaveConfirmation';
+import { deviceSaveableFields, FORM_DEVICE_SAVE_DAYS, isFormDeclaration } from '~/utils/form-device-save';
+import { focusFormTarget } from '~/utils/form-focus';
 import {
+    getLocalizedFormFieldLabel,
+    getLocalizedFormFieldLabelLang,
     getLocalizedFormSchemaDescription,
     getLocalizedFormSchemaDescriptionLang,
     getLocalizedFormSchemaTitle,
@@ -33,7 +40,7 @@ import {
 } from '~/utils/form-schema';
 import { localizedPrivacyPath } from '~/utils/locale-routing';
 import { publicSchemaDeliveryOffer } from '~/utils/delivery-offer';
-import { copyFormValueOrigins, markFormFieldEdited } from '~/utils/form-value-origin';
+import { copyFormValueOrigins, formFieldWasEdited, markFormFieldEdited } from '~/utils/form-value-origin';
 import {
     clearFormLoginDraft,
     FORM_LOGIN_DRAFT_QUERY,
@@ -343,7 +350,12 @@ const {
     validationSummary,
     privacyConsentError,
     hasEnteredValues,
-    emailConfirmationExpected,
+    hasEnteredValue,
+    isProfilePrefill,
+    enteredIdentity,
+    isStaffSession,
+    isFieldVisible,
+    emailConfirmationAhead,
     formLength,
     revalidateOnLeave,
     onSubmit
@@ -374,15 +386,51 @@ const formLengthText = computed(() => {
     return length.hasConditionalFields ? `${summary} ${t('form.length.conditional')}` : summary;
 });
 
+// "Auf diesem Gerät speichern": only on the citizen's own page and only after a press of the button.
+const deviceSave = useFormDeviceSave({
+    schema,
+    schemaId,
+    formData,
+    identityData,
+    enabled: () => !isEmbed.value && !isStaffSession.value && !applicationResult.value,
+    isKept: fieldId => isFieldVisible(fieldId) && !isProfilePrefill(fieldId),
+    enteredIdentity
+});
+const { enabled: deviceSaveEnabled, active: deviceSaveActive, failed: deviceSaveFailed, found: deviceSaveFound, savedUntil: deviceSavedUntil } = deviceSave;
+const schemaFields = computed(() => schema.value?.sections.flatMap(section => section.fields) ?? []);
+const formHasFiles = computed(() => schemaFields.value.some(field => field.type === 'file'));
+const saveableFields = computed(() => schema.value ? deviceSaveableFields(schema.value) : new Map<string, FormField>());
+/** Fields the citizen sees now whose answers never stay on the device. The form asks for a declaration anyway. */
+const omittedFields = computed(() => schemaFields.value.filter(field =>
+    !isFormDeclaration(field) && !saveableFields.value.has(field.id) && isFieldVisible(field.id)
+));
+/** Whether a copy on this device would hold any of what the citizen entered. */
+const hasSaveableEntries = computed(() => {
+    const { fullName, email } = enteredIdentity();
+    return Boolean(fullName || email) || [...saveableFields.value.values()].some(field => isFieldVisible(field.id) && hasEnteredValue(field));
+});
+/** Whether leaving the page loses something, also with a copy on this device. */
+const losesEntries = computed(() => deviceSaveActive.value && !deviceSaveFailed.value
+    ? !applicationResult.value && omittedFields.value.some(hasEnteredValue)
+    : hasEnteredValues.value
+);
+
 // Confirm what the citizen would lose when leaving or signing in.
-type LeaveKind = 'attachments' | 'login' | 'leave' | 'logout';
+type LeaveKind = 'attachments' | 'login' | 'leave' | 'leaveSave' | 'leavePartly' | 'logout' | 'logoutSaved';
 const leaveDialogOpen = ref(false);
 const leaveDialogKind = ref<LeaveKind>('leave');
 let resolveLeave: ((leave: boolean) => void) | null = null;
 
+/** What the citizen has entered and a copy on this device leaves out. */
+const leaveOmittedFields = computed(() => leaveDialogKind.value === 'leaveSave' || leaveDialogKind.value === 'leavePartly'
+    ? omittedFields.value.filter(hasEnteredValue)
+    : []
+);
+
 function askToLeave(kind: LeaveKind): Promise<boolean> {
     resolveLeave?.(false);
     leaveDialogKind.value = kind;
+    leaveSaveFailed.value = false;
     leaveDialogOpen.value = true;
     return new Promise((resolve) => {
         resolveLeave = resolve;
@@ -400,8 +448,18 @@ watch(leaveDialogOpen, (open) => {
     if (!open && resolveLeave) answerLeave(false);
 });
 
+/** "Speichern und verlassen": the page is left only once the browser has kept the entries. */
+const leaveSaveFailed = ref(false);
+async function saveAndLeave(): Promise<void> {
+    leaveSaveFailed.value = false;
+    await nextTick();
+    if (deviceSave.start()) answerLeave(true);
+    else leaveSaveFailed.value = true;
+}
+
 const restoredAttachmentFields = ref<string[]>([]);
-const restoredMessage = ref(false);
+// Keys and fields instead of texts, so the notice follows a change of language.
+const restoredMessages = ref<string[]>([]);
 const restoredStatus = ref<HTMLElement | null>(null);
 const loginDraftError = ref('');
 const loginDraftAlert = ref<HTMLElement | null>(null);
@@ -421,19 +479,24 @@ async function prepareLoginReturn(): Promise<string | null> {
     preparingLogin = true;
     loginDraftError.value = '';
     try {
-        const fields = formLoginDraftFields(formSchema, formData.value);
+        // What the profile filled in belongs to the current session; the next one brings its own.
+        const entered = copyFormValueOrigins(formData.value, Object.fromEntries(
+            Object.entries(formData.value).filter(([fieldId]) => !isProfilePrefill(fieldId))
+        ));
+        const fields = formLoginDraftFields(formSchema, entered);
         const hasAttachments = fields.attachmentFieldIds.length > 0;
         if (hasAttachments && !(await askToLeave('attachments'))) return null;
 
         const { [FORM_LOGIN_DRAFT_QUERY]: _draft, sso_error: _ssoError, ...query } = route.query;
         const path = schemaPublicPath.value || route.path;
         const target = { path, query, hash: route.hash };
-        const identity = identityData.value;
-        if (hasAttachments || Object.keys(fields.values).length > 0 || identity.fullName || identity.email) {
+        const { fullName, email } = identityData.value;
+        if (hasAttachments || Object.keys(fields.values).length > 0 || fullName || email || deviceSaveActive.value) {
             const id = saveFormLoginDraft(draftScope.value, formSchema, {
-                values: formData.value,
-                identity,
-                deliveryRoute: deliveryRoute.value
+                values: entered,
+                identity: enteredIdentity(),
+                deliveryRoute: deliveryRoute.value,
+                savedOnDevice: deviceSaveActive.value
             }, router.resolve(target).fullPath);
             if (!id) {
                 if (!(await askToLeave('login'))) return null;
@@ -453,6 +516,56 @@ async function prepareLoginReturn(): Promise<string | null> {
     } finally {
         preparingLogin = false;
     }
+}
+
+async function showRestored(...messages: string[]): Promise<void> {
+    restoredMessages.value = messages;
+    await nextTick();
+    restoredStatus.value?.focus();
+}
+
+function restoreEntries(entered: Record<string, unknown>, identity: { fullName: string, email: string }): void {
+    const values = copyFormValueOrigins(formData.value, { ...formData.value, ...entered });
+    for (const fieldId of Object.keys(entered)) markFormFieldEdited(values, fieldId);
+    formData.value = values;
+    identityData.value = identity;
+    privacyConsent.value = false;
+    profileConsent.value = false;
+}
+
+/** Fields to look at again after "Weitermachen"; from the form, so the saved copy need not tell what was answered. */
+const reenterFields = ref<FormField[]>([]);
+
+async function resumeDeviceSave(): Promise<void> {
+    const entry = deviceSave.resume();
+    if (!entry) return;
+    // What the citizen has typed on this visit is newer.
+    restoreEntries(
+        Object.fromEntries(Object.entries(entry.values).filter(([id]) => !formFieldWasEdited(formData.value, id))),
+        {
+            fullName: enteredIdentity().fullName || entry.identity.fullName || identityData.value.fullName,
+            email: enteredIdentity().email || entry.identity.email || identityData.value.email
+        }
+    );
+    reenterFields.value = omittedFields.value.filter(field => !hasEnteredValue(field));
+    await showRestored('form.deviceSave.restored', ...(entry.formChanged ? ['form.deviceSave.formChanged'] : []));
+}
+
+function startDeviceSave(): void {
+    restoredMessages.value = [];
+    deviceSave.start();
+}
+
+/** The notices of the return speak of saved entries, so they end with them. */
+function removeDeviceSave(): void {
+    deviceSave.remove();
+    restoredMessages.value = [];
+    reenterFields.value = [];
+}
+
+async function discardDeviceSave(): Promise<void> {
+    removeDeviceSave();
+    await showRestored('form.deviceSave.discarded');
 }
 
 async function showLoginDraftError(key: string): Promise<void> {
@@ -489,23 +602,17 @@ watch([pageMounted, schema], async ([mounted, formSchema]) => {
     }
     const draft = typeof id === 'string' ? takeFormLoginDraft(id, draftScope.value, formSchema) : null;
     if (draft) {
-        const values = copyFormValueOrigins(formData.value, { ...formData.value, ...draft.values });
-        for (const fieldId of Object.keys(draft.values)) markFormFieldEdited(values, fieldId);
-        formData.value = values;
-        identityData.value = {
+        restoreEntries(draft.values, {
             fullName: draft.identity.fullName || identityData.value.fullName,
             email: draft.identity.email || identityData.value.email
-        };
-        privacyConsent.value = false;
-        profileConsent.value = false;
+        });
         if (draft.deliveryRoute) deliveryRoute.value = draft.deliveryRoute;
         restoredAttachmentFields.value = draft.attachmentFieldIds;
-        restoredMessage.value = Object.keys(draft.values).length > 0 || Boolean(draft.identity.fullName || draft.identity.email);
-        if (restoredMessage.value) {
-            await nextTick();
-            restoredStatus.value?.focus();
+        if (Object.keys(draft.values).length > 0 || draft.identity.fullName || draft.identity.email) {
+            await showRestored('form.loginDraft.restored');
         }
     }
+    deviceSave.look(draft?.savedOnDevice);
     if (id !== undefined) {
         // The identity component has already picked up the one-time SSO error.
         delete query.sso_error;
@@ -516,17 +623,24 @@ watch([pageMounted, schema], async ([mounted, formSchema]) => {
 // "Abmelden" and the demo persona switch in the header ask here before the
 // session ends; the navigation that follows a yes passes the guard.
 const leaveConfirmation = useLeaveConfirmation();
-leaveConfirmation.register(intent => hasEnteredValues.value ? askToLeave(intent) : true);
+leaveConfirmation.register(() => {
+    deviceSave.recheck();
+    // Signing out removes the copy on this device as well.
+    if (deviceSaveEnabled.value && (deviceSaveActive.value || deviceSaveFound.value)) return askToLeave('logoutSaved');
+    return hasEnteredValues.value ? askToLeave('logout') : true;
+});
 
 onBeforeRouteLeave((to) => {
-    if (!hasEnteredValues.value || leaveConfirmation.alreadyConfirmed()) return true;
+    deviceSave.flush();
+    if (!losesEntries.value || leaveConfirmation.alreadyConfirmed()) return true;
     if (preparedReturn.value && to.path === loginPath.value && to.query?.redirect === preparedReturn.value) return true;
-    return askToLeave('leave');
+    if (deviceSaveActive.value && !deviceSaveFailed.value) return askToLeave('leavePartly');
+    return askToLeave(deviceSave.canStart.value && hasSaveableEntries.value ? 'leaveSave' : 'leave');
 });
 
 // Reloading or closing the tab loses the entries too; only the browser can ask then.
 // A prepared sign-in has saved them already.
-useUnsavedChangesGuard(computed(() => hasEnteredValues.value && !preparedReturn.value), { routes: false });
+useUnsavedChangesGuard(computed(() => losesEntries.value && !preparedReturn.value), { routes: false });
 watch([formData, identityData], () => {
     preparedReturn.value = null;
 }, { deep: true });
@@ -546,7 +660,10 @@ const successHeading = ref<HTMLHeadingElement | null>(null);
 // Keep the existing acknowledgement for backends that predate the saved receipt.
 const submittedAt = ref<Date | null>(null);
 watch(applicationResult, (result) => {
-    if (result) clearFormLoginDraft();
+    if (result) {
+        clearFormLoginDraft();
+        deviceSave.recheck();
+    }
     submittedAt.value = result && !result.receipt ? new Date() : null;
 });
 watch(successHeading, heading => heading?.focus(), { flush: 'post' });
@@ -890,6 +1007,17 @@ useHead({
               @staff-session-change="staffSessionActive = $event"
             />
 
+            <DeviceSave
+              v-if="deviceSaveEnabled && !deviceSaveFound"
+              :active="deviceSaveActive"
+              :failed="deviceSaveFailed"
+              :saved-until="deviceSavedUntil"
+              :omits-files="formHasFiles"
+              :omitted-fields="omittedFields.filter(field => field.type !== 'file')"
+              @start="startDeviceSave"
+              @remove="removeDeviceSave"
+            />
+
             <FormDisclosure :label="t('form.publicSidebarDisclosureLabel')">
               <div class="min-w-0 space-y-4 border-t border-default pt-4 text-sm break-words text-muted">
                 <section
@@ -969,11 +1097,40 @@ useHead({
               <div
                 ref="restoredStatus"
                 role="status"
-                :tabindex="restoredMessage ? -1 : undefined"
-                :class="restoredMessage ? 'mb-6 rounded-md border border-default bg-elevated p-3 text-sm text-default' : 'sr-only'"
+                :tabindex="restoredMessages.length ? -1 : undefined"
+                :class="restoredMessages.length ? 'mb-6 rounded-md border border-default bg-elevated p-3 text-sm text-default' : 'sr-only'"
               >
-                {{ restoredMessage ? t('form.loginDraft.restored') : '' }}
+                {{ restoredMessages.map(message => t(message)).join(' ') }}
               </div>
+              <div
+                v-if="reenterFields.length"
+                class="mb-6 text-sm"
+                data-testid="device-save-reenter"
+              >
+                <p>{{ t('form.deviceSave.reenter') }}</p>
+                <ul class="mt-2 list-disc space-y-1 ps-5">
+                  <li
+                    v-for="field in reenterFields"
+                    :key="field.id"
+                  >
+                    <ULink
+                      :to="`#${FORM_FIELD_ANCHOR_PREFIX}${field.id}`"
+                      :lang="getLocalizedFormFieldLabelLang(field, locale)"
+                      class="text-default underline underline-offset-2"
+                      @click.prevent="focusFormTarget(FORM_FIELD_ANCHOR_PREFIX + field.id)"
+                    >
+                      {{ getLocalizedFormFieldLabel(field, locale) }}
+                    </ULink>
+                  </li>
+                </ul>
+              </div>
+              <DeviceSaveReturn
+                v-if="deviceSaveEnabled && deviceSaveFound"
+                :saved-at="deviceSaveFound.savedAt"
+                class="mb-6"
+                @resume="resumeDeviceSave"
+                @discard="discardDeviceSave"
+              />
               <div
                 v-if="loginDraftError"
                 ref="loginDraftAlert"
@@ -1083,11 +1240,12 @@ useHead({
                 />
 
                 <p
-                  v-if="emailConfirmationExpected && !submitBlockedByAuth"
-                  class="mb-3 text-sm text-(--ui-text-muted)"
+                  v-if="emailConfirmationAhead && !submitBlockedByAuth"
+                  id="email-confirmation-ahead"
+                  class="mb-3 text-sm text-(--ui-text-muted) [overflow-wrap:anywhere]"
                   data-testid="email-confirmation-ahead"
                 >
-                  {{ t('form.emailConfirmationAhead') }}
+                  {{ emailConfirmationAhead }}
                 </p>
 
                 <UButton
@@ -1096,6 +1254,7 @@ useHead({
                   icon="i-lucide-send"
                   :loading="isSubmitting"
                   :disabled="isSubmitting || submitBlockedByAuth || attachmentUploadActive"
+                  :aria-describedby="emailConfirmationAhead && !submitBlockedByAuth ? 'email-confirmation-ahead' : undefined"
                 >
                   {{ isSubmitting ? t('form.submitting') : t('form.submitApplication') }}
                 </UButton>
@@ -1109,9 +1268,39 @@ useHead({
     <UModal
       v-model:open="leaveDialogOpen"
       :title="t(`form.leaveDialog.${leaveDialogKind}Title`)"
-      :description="t(`form.leaveDialog.${leaveDialogKind}Description`)"
-      :ui="{ header: 'items-start', wrapper: 'min-w-0 flex-1', close: 'static shrink-0', footer: 'justify-end' }"
+      :description="t(`form.leaveDialog.${leaveDialogKind}Description`, { days: FORM_DEVICE_SAVE_DAYS })"
+      :ui="{ content: 'sm:max-w-xl', header: 'items-start', wrapper: 'min-w-0 flex-1', close: 'static shrink-0', footer: 'flex-col items-stretch *:justify-center sm:flex-row sm:flex-wrap sm:items-center sm:justify-end' }"
     >
+      <template
+        v-if="leaveSaveFailed || leaveOmittedFields.length"
+        #body
+      >
+        <div class="space-y-3 text-sm">
+          <UAlert
+            v-if="leaveSaveFailed"
+            role="alert"
+            color="error"
+            :title="t('form.deviceSave.failed')"
+          />
+          <template v-if="leaveOmittedFields.length">
+            <p v-if="leaveDialogKind === 'leaveSave'">
+              {{ t('form.leaveDialog.leavePartlyDescription') }}
+            </p>
+            <ul
+              class="list-disc space-y-1 ps-5"
+              data-testid="leave-dialog-omitted"
+            >
+              <li
+                v-for="field in leaveOmittedFields"
+                :key="field.id"
+                :lang="getLocalizedFormFieldLabelLang(field, locale)"
+              >
+                {{ getLocalizedFormFieldLabel(field, locale) }}
+              </li>
+            </ul>
+          </template>
+        </div>
+      </template>
       <template #footer>
         <UButton
           color="neutral"
@@ -1122,10 +1311,19 @@ useHead({
           {{ t('form.leaveDialog.stay') }}
         </UButton>
         <UButton
+          :color="leaveDialogKind === 'leaveSave' ? 'neutral' : 'primary'"
+          :variant="leaveDialogKind === 'leaveSave' ? 'outline' : 'solid'"
           data-testid="leave-dialog-leave"
           @click="answerLeave(true)"
         >
           {{ t(`form.leaveDialog.${leaveDialogKind}`) }}
+        </UButton>
+        <UButton
+          v-if="leaveDialogKind === 'leaveSave'"
+          data-testid="leave-dialog-save"
+          @click="saveAndLeave"
+        >
+          {{ t('form.leaveDialog.saveAndLeave') }}
         </UButton>
       </template>
     </UModal>

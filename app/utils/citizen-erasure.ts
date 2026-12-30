@@ -34,6 +34,8 @@ export interface ErasureKeptApplication {
         source: string
         /** ISO date from which the cleanup run removes the application. */
         deleteAfter?: string
+        /** The date alone does not decide: the office has to file the case first. */
+        held?: boolean
     }
 }
 
@@ -137,7 +139,8 @@ function keptApplication(value: unknown): ErasureKeptApplication | null {
         retention: {
             days,
             source: text(retention.source, 32) || 'global',
-            deleteAfter: days > 0 ? isoDate(retention.deleteAfter) : undefined
+            deleteAfter: days > 0 ? isoDate(retention.deleteAfter) : undefined,
+            ...(retention.held === true ? { held: true } : {})
         }
     };
 }

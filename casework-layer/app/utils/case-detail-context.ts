@@ -25,6 +25,7 @@ export interface CaseDetailApplication {
 export type CaseStatusChangedHandler = () => Promise<void> | void;
 export type CaseDataSavedHandler = (waitingTransferIds: string[], dataChanged: boolean) => Promise<void> | void;
 export type CaseResponseReleasedHandler = () => void;
+export type CaseMessageSentHandler = () => void;
 
 export interface CaseDetailPanelContext {
     // page to panel: state
@@ -66,6 +67,8 @@ export interface CaseDetailPanelContext {
     onDataSaved: (handler: CaseDataSavedHandler) => () => void
     /** After the response list released a response. */
     onResponseReleased: (handler: CaseResponseReleasedHandler) => () => void
+    /** After a message to the applicant, also when the status stays and the page is not reloaded. */
+    onMessageSent: (handler: CaseMessageSentHandler) => () => void
 }
 
 /** A set of handlers the page calls in registration order; `add` returns the remover. */
